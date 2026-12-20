@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BLOKH.SYSTEMS sample environment</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&family=Caveat:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="BLOKH.SYSTEMS landscape. Use the Index to reach projects directly."></canvas>
+<p id="load">Preparing the territory</p>
+<header id="top">
+  <div class="mark"><b>BLOKH.SYSTEMS</b><span id="where">Surface</span></div>
+  <nav><button id="bIndex">Index</button><button id="bIdle" aria-pressed="false">Idle condition</button><button id="bBook" hidden>Libretto</button></nav>
+</header>
+
+<aside id="panel" aria-live="polite">
+  <p class="kind" id="pKind"></p>
+  <h2 id="pName"></h2>
+  <p class="desc" id="pDesc"></p>
+  <dl id="pSpec"></dl>
+  <div id="pMat" role="group" aria-label="Representation"><button data-m="0" aria-pressed="true">Ceramic</button><button data-m="1" aria-pressed="false">Material</button></div>
+  <p id="pPrice"></p>
+  <div class="act"><button id="pGo">Inquire</button><button id="pBack">Return to landscape</button></div>
+  <p id="pMsg"></p>
+  <p class="note">Sample content and placeholder geometry.</p>
+</aside>
+
+<section id="index" hidden aria-label="Index">
+  <button id="xIndex">Close</button>
+  <div class="wrap" id="idxList"></div>
+</section>
+
+<section id="book" hidden aria-label="Libretto">
+  <div class="spread" id="spread"></div>
+  <div class="bnav"><button id="bPrev">Previous</button><span id="bNum"></span><button id="bNext">Next</button><button id="bClose">Close</button></div>
+  <p class="note">Sample pages. Scans of the handwritten journal and their transcriptions replace these. Select a page to zoom.</p>
+</section>
+
+<button id="bCross" aria-label="Descend to KOBLIVRA"><span>KOBLIVRA</span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5l6 6 6-6"/><path d="M6 12l6 6 6-6"/></svg></button>
+<div id="vig" aria-hidden="true"></div>
+<div id="fade"></div>
+<div id="tip"></div>
+<p id="hint">Drag to move · Right-drag to look · Scroll to rise or descend · Select any object</p>
+<button id="bEnv" aria-expanded="false">Environment</button>
+<section id="env" hidden aria-label="Environment test controls">
+  <div class="er"><span>Time</span><output id="eTime">10:00</output></div>
+  <input id="eHour" type="range" min="0" max="24" step="0.05" value="10" aria-label="Time of day">
+  <div class="seg"><button id="ePlay" aria-pressed="false">Run cycle</button><button id="eNow" aria-pressed="false">Local time</button></div>
+  <div class="seg" id="eSpeed"><button data-s="120" aria-pressed="true">Day in 2 min</button><button data-s="30" aria-pressed="false">Day in 30 s</button></div>
+  <div class="er"><span>Weather</span><output id="eWxName">Clear</output></div>
+  <div class="seg wx" id="eWx"></div>
+  <div class="seg"><button id="eWc" aria-pressed="false">Cycle weather</button></div>
+  <p class="note">Sample prototype. Test controls only: later these follow the visitor's location, local time and a live weather service.</p>
+</section>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
