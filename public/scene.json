@@ -23,92 +23,70 @@
       ]
     },
     {
+      "side": 0,
+      "rot": 0,
+      "look": "material",
+      "spec": [],
+      "bytes": 5432980,
       "id": "1iq7elg",
       "file": "blokh-compression-cage-v001-web-1iq7elg.glb",
       "name": "BLOKH COMPRESSION CAGE V001 web",
       "type": "product",
       "kind": "",
       "desc": "",
-      "spec": [],
       "price": "",
-      "look": "material",
       "x": 742.25,
       "z": 822.79,
-      "rot": 0,
-      "side": 0,
       "scale": 1.1211568266922844,
       "size": [
         3.19977,
         3.0801,
         2.79915
-      ],
-      "bytes": 5432980
+      ]
     },
     {
-      "id": "1xg89dk",
-      "file": "chernaya-rabota-v002-web-1xg89dk.glb",
-      "name": "CHERNAYA RABOTA V002 web",
-      "type": "product",
-      "kind": "",
-      "desc": "",
-      "spec": [],
-      "price": "",
-      "look": "material",
-      "x": 1026.13,
-      "z": 939.69,
-      "rot": 5.340707511102648,
       "side": 0,
-      "scale": 5.078686449994983,
-      "size": [
-        14,
-        18,
-        15.94877
-      ],
-      "bytes": 1731752
-    },
-    {
+      "rot": 0,
+      "look": "material",
+      "spec": [],
+      "bytes": 1920728,
       "id": "r4wzqo",
       "file": "domus-v04-web-r4wzqo.glb",
       "name": "DOMUS V04 web",
       "type": "product",
       "kind": "",
       "desc": "",
-      "spec": [],
       "price": "",
-      "look": "material",
       "x": 688.95,
       "z": 627.02,
-      "rot": 0,
-      "side": 0,
       "scale": 1,
       "size": [
         35,
         16.35,
         13
-      ],
-      "bytes": 1920728
+      ]
     },
     {
+      "side": 0,
+      "rot": 0,
+      "look": "material",
+      "spec": [],
+      "bytes": 110452,
       "id": "123y70s",
       "file": "house-of-dionysus-v005-web-123y70s.glb",
       "name": "HOUSE OF DIONYSUS V005 web",
       "type": "product",
       "kind": "",
       "desc": "",
-      "spec": [],
       "price": "",
-      "look": "material",
       "x": 889.34,
       "z": 452.03,
-      "rot": 0,
-      "side": 0,
       "scale": 1.8803098851006796,
       "size": [
         39,
         9.1,
         13.49147
-      ],
-      "bytes": 110452
+      ]
     }
   ]
 }
