@@ -58,42 +58,43 @@ npm run preview   # serves dist/ at http://localhost:4173 to check the build
 `dist/` is plain static files (about 160 KB gzipped). It can be hosted anywhere: Vercel, Netlify,
 Cloudflare Pages, or any web server.
 
+## Placing models: the Field editor
+
+Open **http://localhost:5173/blokhadm** while `npm run dev` is running.
+
+- **Add a GLB** picks files from your computer, or drop them on the map.
+- Drag a model to move it. Arrow keys nudge it 1 m, Shift+arrow 10 m, Delete removes it.
+- The panel on the right sets size, turn, which side rests on the ground, and the details visitors read.
+- The ground levels itself under every model, so its lowest side always sits exactly on the surface.
+- **Save** writes `public/scene.json` and `public/models/`. Then commit and push to put it live.
+
+The same page exists on the live site at `/blokhadm/`. Nothing links to it, and it opens only with a GitHub
+token for this repository (fine-grained, Contents: Read and write). Saving there commits for you, so run
+`git pull` before you next work locally. The repository name is set at the top of `src/storage.js`.
+
 ## Project layout
 
 ```
 blokh-site/
-├── index.html        page markup and interface (header, panels, index, Libretto, controls)
+├── index.html            the public page
+├── blokhadm/index.html   the editor page
+├── public/
+│   ├── scene.json        every placed model: position, size, turn, details
+│   └── models/           the .glb files
 ├── src/
-│   ├── main.js       the whole environment: territories, terrain, materials, weather,
-│   │                 camera, inspection, KOBLIVRA, Libretto
-│   └── style.css     interface styles (palette: Paper, Ink, Graphite, Oxblood)
-├── public/           put static assets here later (models, scans); served from /
-├── vite.config.js
-└── package.json
+│   ├── main.js           the environment: materials, weather, camera, inspection, KOBLIVRA, Libretto
+│   ├── terrain.js        the land and its regions, and the level ground under each model (shared)
+│   ├── models.js         loading GLB files (shared)
+│   ├── admin.js          the editor
+│   ├── storage.js        where the editor saves
+│   └── style.css, admin.css
+└── vite.config.js        build settings, and saving from the editor during npm run dev
 ```
 
-## Where things are in `src/main.js`
+## Keeping models light
 
-Search for these comment headings:
-
-- `content (sample)`: project names, descriptions and specs (`INFO`)
-- `territories`: region layout (`SEEDS`), region heights (`hField`, `hSteppe`, `hMount`, `hSalt`, Cleft trench)
-- `ground shader`: per-region colours from the palette and the GPU noise detail
-- `addSite(...)`: where each object or building is placed (x, z in metres; the world wraps every 3200 m)
-- `environment`: time-of-day palette (`KF`) and weather states (`WX`)
-- `crossing between the worlds`: the fade to KOBLIVRA
-
-## Later: adding real 3D assets
-
-- Export from Rhino as `.glb` (File → Export → glTF Binary).
-- Optimise it: `npx @gltf-transform/cli optimize in.glb out.glb --compress draco --texture-compress webp`
-- Put the file in `public/models/` and load it with three.js `GLTFLoader` (add it with
-  `import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'`).
-
-## Suggested first steps
+Visitors download every model, so aim for a few MB each. To shrink one before adding it:
 
 ```bash
-git init && git add . && git commit -m "BLOKH environment sample"
+npx @gltf-transform/cli optimize in.glb out.glb --compress draco --texture-compress webp
 ```
-
-Then split `main.js` into modules (terrain, materials, weather, ui) as the project grows.

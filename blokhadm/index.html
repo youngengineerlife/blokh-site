@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Field editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/admin.css">
+</head>
+<body>
+<form id="gate" hidden>
+  <div>
+    <h1>Field editor</h1>
+    <p>Paste a GitHub access token that can write to the site's repository. It stays in this tab and is forgotten when you close it.</p>
+    <label for="token">Access token</label>
+    <input id="token" type="password" autocomplete="off" required>
+    <button class="main">Open the editor</button>
+    <p id="gateMsg" role="alert"></p>
+    <p class="soft"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a token</a>: choose only this repository, then Permissions → Contents → Read and write.</p>
+  </div>
+</form>
+
+<main id="app" hidden>
+  <canvas id="map" tabindex="0" aria-label="3D map of the Field. Drag a model to move it."></canvas>
+  <div id="labels"></div>
+
+  <aside id="left">
+    <h1>The Field</h1>
+    <button class="main" id="add">Add a GLB</button>
+    <input id="file" type="file" accept=".glb" multiple hidden>
+    <ul id="list"></ul>
+    <p id="empty" class="soft">Nothing placed yet. Add a .glb, or drop one anywhere on the map.</p>
+  </aside>
+
+  <div id="bar"><span id="status" role="status"></span><a href="../" target="_blank">View site</a><button class="main" id="save" disabled>Save</button></div>
+
+  <aside id="right" hidden>
+    <label for="fName">Name</label><input id="fName" maxlength="80">
+    <span class="cap">Shown as</span>
+    <div class="seg" id="fType"><button data-v="product">Object</button><button data-v="arch">Architecture</button></div>
+
+    <label for="fSize">Longest side</label>
+    <div class="pair"><input id="fSizeR" type="range" min="0" max="1000" aria-label="Size"><input id="fSize" type="number" min="0.1" max="200" step="0.1"><span>m</span></div>
+    <p class="soft" id="dims"></p>
+    <label for="fRot">Turn</label>
+    <div class="pair"><input id="fRotR" type="range" min="0" max="359" aria-label="Turn"><input id="fRot" type="number" min="0" max="359" step="1"><span>°</span></div>
+    <button class="line" id="fSide">Rest on another side</button>
+    <span class="cap">In the landscape</span>
+    <div class="seg" id="fLook"><button data-v="material">Own materials</button><button data-v="ceramic">White ceramic</button></div>
+
+    <label for="fKind">Category</label><input id="fKind" maxlength="60" placeholder="Footwear, furniture, house">
+    <label for="fDesc">Description</label><textarea id="fDesc" rows="4" maxlength="2000"></textarea>
+    <span class="cap">Details</span>
+    <div id="rows"></div>
+    <button class="line" id="addRow">Add a detail</button>
+    <label for="fPrice">Price or availability</label><input id="fPrice" maxlength="80">
+
+    <p class="soft" id="info"></p>
+    <button class="line del" id="remove">Remove from the Field</button>
+  </aside>
+
+  <p id="help">Drag a model to move it · Drag the ground to pan · Right-drag to orbit · Scroll to zoom</p>
+  <div id="drop" hidden>Drop to place it in the Field</div>
+  <div id="toast" role="status" hidden><span></span><button hidden></button></div>
+</main>
+<script type="module" src="/src/admin.js"></script>
+</body>
+</html>

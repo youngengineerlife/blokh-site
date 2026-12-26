@@ -71,3 +71,4 @@ nav button[aria-pressed=true]{text-decoration:underline;text-underline-offset:5p
 #env .seg button{flex:1 1 auto;font-size:13px;padding:0 8px;min-height:38px}
 #env .seg button[aria-pressed=true]{background:var(--sel);color:var(--on-sel)}
 #env .note{margin:6px 0 0}
+#panel .desc{white-space:pre-line}
