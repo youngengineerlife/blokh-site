@@ -27,7 +27,8 @@ const CLEFT={x:2600,z:550,ang:.6},RT=55,dsT=new Float32Array(SEEDS.length);
 export function regionW(x,z,out){const qx=x+170*NP(x,z,4)+45*NP(x,z,16),qz=z+170*pn(x/W*4+3.1,z/W*4+7.7,4)+45*pn(x/W*16+2.3,z/W*16+5.9,16);
  let dmin=1e9;for(let i=0;i<SEEDS.length;i++){const s=SEEDS[i];let dx=wrap(qx-s[0]),dz=wrap(qz-s[1]);if(s[4]){const c=Math.cos(s[5]),n=Math.sin(s[5]),a=dx*c+dz*n,b=-dx*n+dz*c;dx=a/s[4];dz=b;}const d=Math.hypot(dx,dz)-s[2];dsT[i]=d;if(d<dmin)dmin=d;}
  out.fill(0);let tot=0;for(let i=0;i<SEEDS.length;i++){const w=Math.exp(-(dsT[i]-dmin)/RT);out[SEEDS[i][3]]+=w;tot+=w;}for(let i=0;i<5;i++)out[i]/=tot;return out;}
-const ridge=(x,z,p)=>{const v=1-Math.abs(NP(x,z,p));return v*v;};
+// crests are rounded by a few metres, just enough for the 8 m grid to draw them without saw teeth
+const ridge=(x,z,p)=>{const n=NP(x,z,p),e=p<12?.03:.02,v=1-(Math.sqrt(n*n+e*e)-e);return v*v;};
 const hField=(x,z)=>2.2*NP(x,z,12)+1.1*NP(x,z,24)+.4*NP(x,z,64)+.12*NP(x,z,200);                  // compacted, almost level plain
 const hSteppe=(x,z)=>5+11*NP(x,z,14)+6*NP(x,z,30)+2.4*NP(x,z,64)+.6*NP(x,z,160);                  // rolling, wind-eroded hills
 const hMount=(x,z)=>{const r1=ridge(x,z,9);return 18+135*r1*r1*(.6+.5*NP(x,z,5))+55*ridge(x,z,19)*r1+24*ridge(x,z,41)*r1+9*ridge(x,z,90)*(.4+r1)+2*NP(x,z,240);}; // fractured ridges and ravines

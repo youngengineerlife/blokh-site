@@ -103,6 +103,17 @@ blokh-site/
 └── vite.config.js        build settings, and saving from the editor during npm run dev
 ```
 
+## How the ground is made
+
+- `src/ground.js`: the surface. Scanned rock, soil and snow (`public/textures/`), tinted to the palette and mixed with noise.
+  In the maps a value of 0.5 means "exactly the palette colour", so colours are changed in the code, not in the images.
+- `src/shade.js`: the sharp and wide sun shadows, and the corner shading.
+- Computers load the 1024 px maps (2.8 MB), phones the 512 px ones (0.6 MB) without corner shading.
+- If the frame rate drops, corner shading switches off first, then the resolution goes down.
+
+The scans are CC0, free for commercial use, no credit required: `sandstone_cracks`, `forrest_ground_03`, `mossy_rock` and
+`aerial_grass_rock` from Poly Haven, `Snow003` from ambientCG.
+
 ## Keeping models light
 
 Visitors download every model, so aim for a few MB each. To shrink one before adding it:

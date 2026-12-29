@@ -1,0 +1,52 @@
+// Shadows and corner shading.
+import * as THREE from 'three';
+
+/* Two sun shadows, one sharp around the visitor and one wide for the land beyond. The second light carries no light of
+   its own: it only supplies the wide shadow, and every material blends from the first to the second near its edge. */
+{const c=THREE.ShaderChunk.lights_fragment_begin,a=c.indexOf('	#pragma unroll_loop_start',c.indexOf('NUM_DIR_LIGHTS > 0')),end='	#pragma unroll_loop_end',b=c.indexOf(end,a)+end.length;
+ THREE.ShaderChunk.lights_fragment_begin=c.slice(0,a)+`	#if NUM_DIR_LIGHTS == 2 && defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2
+	directionalLight=directionalLights[0];getDirectionalLightInfo(directionalLight,directLight);
+	if(receiveShadow){vec3 sc=vDirectionalShadowCoord[0].xyz/vDirectionalShadowCoord[0].w;float m=max(abs(sc.x-.5),abs(sc.y-.5))*2.,k=smoothstep(.78,.96,m),s=0.;
+		if(k<1.)s+=(1.-k)*getShadow(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,directionalLightShadows[0].shadowBias,directionalLightShadows[0].shadowRadius,vDirectionalShadowCoord[0]);
+		if(k>0.){vec3 wc=vDirectionalShadowCoord[1].xyz/vDirectionalShadowCoord[1].w;float e=smoothstep(.7,.98,max(abs(wc.x-.5),abs(wc.y-.5))*2.);s+=k*mix(getShadow(directionalShadowMap[1],directionalLightShadows[1].shadowMapSize,directionalLightShadows[1].shadowBias,directionalLightShadows[1].shadowRadius,vDirectionalShadowCoord[1]),1.,e);}
+		directLight.color*=s;}
+	RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+	#else
+`+c.slice(a,b)+'\n	#endif'+c.slice(b);}
+
+export function sunShadows(scene,sun,small){const far=new THREE.DirectionalLight('#000',0);
+ for(const l of[sun,far]){l.castShadow=true;l.shadow.mapSize.setScalar(small?1024:2048);l.shadow.camera.near=1;scene.add(l,l.target);}
+ far.shadow.autoUpdate=false;const x=new THREE.Vector3(),y=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),last=new THREE.Vector3(1e9,0,0),lastDir=new THREE.Vector3(),p=new THREE.Vector3();let age=9;
+ // move in whole shadow pixels, otherwise edges crawl while the camera moves
+ const put=(l,at,ext,dir)=>{const c=l.shadow.camera,px=ext*2/l.shadow.mapSize.x;if(c.right!==ext){c.left=c.bottom=-ext;c.right=c.top=ext;c.far=900;c.updateProjectionMatrix();l.shadow.normalBias=Math.min(.9,px*1.6);l.shadow.bias=-.00012-px*.0004;}
+  x.crossVectors(up,dir).normalize();y.crossVectors(dir,x);const u=Math.round(at.dot(x)/px)*px,v=Math.round(at.dot(y)/px)*px;p.copy(x).multiplyScalar(u).addScaledVector(y,v).addScaledVector(dir,at.dot(dir));l.target.position.copy(p);l.position.copy(p).addScaledVector(dir,420);};
+ return(near,ext,wide,dir,dt)=>{put(sun,near,ext,dir);age+=dt;if(age>1.5||last.distanceTo(wide)>14||lastDir.distanceTo(dir)>.004){age=0;last.copy(wide);lastDir.copy(dir);put(far,wide,small?260:420,dir);far.shadow.needsUpdate=true;}};}
+
+/* Corner shading: a quick half-size depth picture of the scene tells how enclosed each point is; the result darkens the
+   finished frame. Drawn over the canvas, so colours elsewhere stay exactly as they were. */
+export function cornerShading(renderer){
+ const depth=new THREE.DepthTexture(4,4);depth.type=THREE.UnsignedIntType;const opt={minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter};
+ const D=new THREE.WebGLRenderTarget(4,4,{...opt,depthTexture:depth}),A=new THREE.WebGLRenderTarget(4,4,{depthBuffer:false}),B=new THREE.WebGLRenderTarget(4,4,{depthBuffer:false});
+ const flat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide}),cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1),quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2)),stage=new THREE.Scene();quad.frustumCulled=false;stage.add(quad);
+ const U={tD:{value:depth},P:{value:new THREE.Matrix4()},Pi:{value:new THREE.Matrix4()},px:{value:new THREE.Vector2()},fade:{value:new THREE.Vector2(100,400)}};
+ const vs='varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}';
+ const head='varying vec2 v;uniform sampler2D tD,tA;uniform mat4 P,Pi;uniform vec2 px,fade,dir;uniform float amt;\nvec3 at(vec2 u){vec4 p=Pi*vec4(vec3(u,texture2D(tD,u).x)*2.-1.,1.);return p.xyz/p.w;}\n';
+ const mk=(fs,extra={})=>new THREE.ShaderMaterial({uniforms:{...U,...extra},vertexShader:vs,fragmentShader:head+fs,depthTest:false,depthWrite:false,toneMapped:false});
+ const calc=mk(`void main(){float z=texture2D(tD,v).x;if(z>=1.){gl_FragColor=vec4(1.);return;}vec3 p=at(v);
+  vec3 r=at(v+vec2(px.x,0.))-p,l=p-at(v-vec2(px.x,0.)),t=at(v+vec2(0.,px.y))-p,b=p-at(v-vec2(0.,px.y));vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(t.z)<abs(b.z)?t:b));
+  float d=-p.z,R=clamp(d*.05,.45,5.),a=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2831853,o=0.;vec2 s=vec2(P[0][0],P[1][1])*.5*R/d;
+  for(int i=0;i<14;i++){float k=(float(i)+.5)/14.,q=a+float(i)*2.3999632;vec2 u=v+vec2(cos(q),sin(q))*sqrt(k)*s;vec3 w=at(u)-p;float m=dot(w,w);o+=max(0.,dot(w,n)-.02*d*.1-.01)/(m+.02*R)*(1.-smoothstep(R*R*.5,R*R*2.,m));}
+  o=clamp(1.-o*R*.17,0.,1.);gl_FragColor=vec4(vec3(o),1.);}`);
+ const blur=mk(`void main(){float c=-at(v).z,s=0.,w=0.;for(int i=-3;i<=3;i++){vec2 u=v+dir*float(i)*px;float z=-at(u).z,k=exp(-float(i*i)*.16)*max(0.,1.-abs(z-c)/(c*.03+.05));s+=texture2D(tA,u).x*k;w+=k;}gl_FragColor=vec4(vec3(s/max(w,1e-4)),1.);}`,{tA:{value:null},dir:{value:new THREE.Vector2()}});
+ const lay=mk(`void main(){float o=texture2D(tA,v).x,d=-at(v).z;gl_FragColor=vec4(vec3(mix(1.,pow(o,1.35),amt*(1.-smoothstep(fade.x,fade.y,d)))),1.);}`,{tA:{value:null},amt:{value:.6}});
+ Object.assign(lay,{transparent:true,blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.DstColorFactor,blendDst:THREE.ZeroFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
+ const size=new THREE.Vector2(),draw=(m,to)=>{quad.material=m;renderer.setRenderTarget(to);renderer.render(stage,cam);};
+ return{
+  // before the main picture
+  prepare(scene,camera,fog){renderer.getDrawingBufferSize(size);const w=Math.max(4,size.x>>1),h=Math.max(4,size.y>>1);if(D.width!==w||D.height!==h){for(const t of[D,A,B])t.setSize(w,h);U.px.value.set(1/w,1/h);}
+   const bg=scene.background,sh=renderer.shadowMap.autoUpdate;scene.background=null;scene.overrideMaterial=flat;renderer.shadowMap.autoUpdate=false;camera.layers.disable(1);
+   renderer.setRenderTarget(D);renderer.clear();renderer.render(scene,camera);camera.layers.enable(1);scene.background=bg;scene.overrideMaterial=null;renderer.shadowMap.autoUpdate=sh;
+   U.P.value.copy(camera.projectionMatrix);U.Pi.value.copy(camera.projectionMatrixInverse);U.fade.value.set(fog.near*.6,Math.min(fog.far*.55,320));
+   draw(calc,A);blur.uniforms.tA.value=A.texture;blur.uniforms.dir.value.set(1,0);draw(blur,B);blur.uniforms.tA.value=B.texture;blur.uniforms.dir.value.set(0,1);draw(blur,A);renderer.setRenderTarget(null);},
+  // after it
+  apply(){const k=renderer.autoClear;renderer.autoClear=false;lay.uniforms.tA.value=A.texture;draw(lay,null);renderer.autoClear=k;}};}
