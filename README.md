@@ -58,6 +58,18 @@ npm run preview   # serves dist/ at http://localhost:4173 to check the build
 `dist/` is plain static files (about 160 KB gzipped). It can be hosted anywhere: Vercel, Netlify,
 Cloudflare Pages, or any web server.
 
+## Controls
+
+| | Phone | Trackpad | Mouse |
+|---|---|---|---|
+| Forward, back | Swipe down, up | Slide two fingers down, up | Drag |
+| Rise, descend | Swipe right, left | Slide two fingers right, left | Wheel |
+| Zoom to a spot | Spread, pinch | Spread, pinch | Ctrl + wheel |
+| Orbit | Hold, then drag | Click and hold, then drag | Hold, then drag |
+| Select | Tap | Click | Click |
+
+`SIDEWAYS` in the input section of `src/main.js` decides what a sideways swipe does: `'height'` or `'move'`.
+
 ## Placing models: the Field editor
 
 Open **http://localhost:5173/blokhadm** while `npm run dev` is running.

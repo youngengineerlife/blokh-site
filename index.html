@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>BLOKH.SYSTEMS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&family=Caveat:wght@400;500&display=swap" rel="stylesheet">
@@ -13,16 +13,20 @@
 <p id="load">Preparing the territory</p>
 <header id="top">
   <div class="mark"><b>BLOKH.SYSTEMS</b><span id="where">Surface</span></div>
-  <nav><button id="bIndex">Index</button><button id="bIdle" aria-pressed="false">Idle condition</button><button id="bBook" hidden>Libretto</button></nav>
+  <nav><button id="bIndex">Index</button><button id="bBook" hidden>Libretto</button><button id="bMenu" aria-expanded="false" aria-controls="more">Menu</button>
+    <div id="more"><button id="bIdle" aria-pressed="false">Idle condition</button><button id="bEnv" aria-expanded="false">Environment</button><button id="bHelp">Controls</button></div></nav>
 </header>
 
 <aside id="panel" aria-live="polite">
+  <button id="pGrip" aria-expanded="true" aria-label="Show or hide details"><i></i></button>
+  <div id="pBody">
   <p class="kind" id="pKind"></p>
   <h2 id="pName"></h2>
   <p class="desc" id="pDesc"></p>
   <dl id="pSpec"></dl>
   <div id="pMat" role="group" aria-label="Representation"><button data-m="0" aria-pressed="true">Ceramic</button><button data-m="1" aria-pressed="false">Material</button></div>
   <p id="pPrice"></p>
+  </div>
   <div class="act"><button id="pGo">Inquire</button><button id="pBack">Return to landscape</button></div>
   <p id="pMsg"></p>
   <p class="note" id="pNote">Sample content.</p>
@@ -43,9 +47,10 @@
 <div id="vig" aria-hidden="true"></div>
 <div id="fade"></div>
 <div id="tip"></div>
-<p id="hint">Drag to move · Right-drag to look · Scroll to rise or descend · Select any object</p>
-<button id="bEnv" aria-expanded="false">Environment</button>
+<div id="hold" aria-hidden="true"></div>
+<p id="hint">Drag to move · Hold, then drag to orbit · Scroll to rise or descend · Select any object</p>
 <section id="env" hidden aria-label="Environment test controls">
+  <button id="xEnv">Close</button>
   <div class="er"><span>Time</span><output id="eTime">10:00</output></div>
   <input id="eHour" type="range" min="0" max="24" step="0.05" value="10" aria-label="Time of day">
   <div class="seg"><button id="ePlay" aria-pressed="false">Run cycle</button><button id="eNow" aria-pressed="false">Local time</button></div>
@@ -54,6 +59,21 @@
   <div class="seg wx" id="eWx"></div>
   <div class="seg"><button id="eWc" aria-pressed="false">Cycle weather</button></div>
   <p class="note">Sample prototype. Test controls only: later these follow the visitor's location, local time and a live weather service.</p>
+</section>
+
+<section id="help" hidden role="dialog" aria-label="Controls">
+  <div class="card">
+    <div class="hd"><h2>Controls</h2><button id="xHelp">Close</button></div>
+    <ul>
+    <li class="t"><svg viewBox="0 0 64 44" aria-hidden="true"><ellipse cx="32" cy="22" rx="5" ry="9"/><path d="M32 12v-8m-3 3l3-3 3 3"/><path d="M32 32v8m-3-3l3 3 3-3"/></svg><div><b>Move</b><span>Swipe down to go forward, up to go back.</span></div></li>
+    <li class="t"><svg viewBox="0 0 64 44" aria-hidden="true"><ellipse cx="32" cy="22" rx="5" ry="9"/><path d="M22 22h-11m3-3l-3 3 3 3"/><path d="M42 22h11m-3-3l3 3-3 3"/></svg><div><b>Rise and descend</b><span>Swipe right to go up, left to go down.</span></div></li>
+    <li class="d"><svg viewBox="0 0 64 44" aria-hidden="true"><ellipse cx="26" cy="22" rx="5" ry="9"/><ellipse cx="38" cy="22" rx="5" ry="9"/><path d="M32 12v-8m-3 3l3-3 3 3"/><path d="M32 32v8m-3-3l3 3 3-3"/></svg><div><b>Move</b><span>Slide two fingers on the trackpad down to go forward, up to go back. With a mouse, drag the ground.</span></div></li>
+    <li class="d"><svg viewBox="0 0 64 44" aria-hidden="true"><ellipse cx="26" cy="22" rx="5" ry="9"/><ellipse cx="38" cy="22" rx="5" ry="9"/><path d="M17 22h-11m3-3l-3 3 3 3"/><path d="M47 22h11m-3-3l3 3-3 3"/></svg><div><b>Rise and descend</b><span>Slide two fingers right to go up, left to go down. With a mouse, use the wheel.</span></div></li>
+    <li class=""><svg viewBox="0 0 64 44" aria-hidden="true"><ellipse cx="24" cy="22" rx="5" ry="9"/><ellipse cx="40" cy="22" rx="5" ry="9"/><path d="M16 22h-11m3-3l-3 3 3 3"/><path d="M48 22h11m-3-3l3 3-3 3"/></svg><div><b>Zoom</b><span>Spread two fingers to approach that spot, pinch to pull away.</span></div></li>
+    <li class=""><svg viewBox="0 0 64 44" aria-hidden="true"><ellipse cx="32" cy="24" rx="5" ry="9"/><path d="M17 32C12 8 48 2 50 24m-5-4l5 5 4-6"/></svg><div><b>Orbit</b><span>Press and hold for a moment, then drag.</span></div></li>
+    <li class=""><svg viewBox="0 0 64 44" aria-hidden="true"><circle cx="32" cy="18" r="12" class="o"/><ellipse cx="32" cy="25" rx="5" ry="9"/></svg><div><b>Select</b><span><i class="t">Tap</i><i class="d">Click</i> a building or object to see its details.</span></div></li>
+    </ul>
+  </div>
 </section>
 
 <script type="module" src="/src/main.js"></script>

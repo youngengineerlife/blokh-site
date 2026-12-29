@@ -9,7 +9,7 @@ const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
 const damp=(a,b,l,dt)=>lerp(a,b,1-Math.exp(-l*dt));
 let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
 const touch=matchMedia('(pointer:coarse)').matches;
-if(touch)$('#hint').textContent='Drag to move · Pinch to rise · Twist to turn · Tap an object';
+document.body.classList.toggle('touch',touch);if(touch)$('#hint').textContent='Swipe to move · Hold, then drag to look around';
 
 /* ---------- content of the fixed places (the Cleft and KOBLIVRA); models in the Field carry their own details ---------- */
 const INFO={
@@ -361,8 +361,8 @@ const settle=it=>{if(it.model)it.revealTo=it.own;}; // back to how it looks in t
 function enterInspect(it){if(mode==='tween')return;closeIndex();
  if(!cur)save={pos:camera.position.clone(),look:curLook.clone()};else settle(cur);
  cur=it;const c=it.site.position.clone().add(it.center),arch=it.type==='arch';
- const th=Math.atan2(camera.position.x-c.x,camera.position.z-c.z);const dist=it.radius*(arch?2.1:2.7),phi=arch?.3:.42;
- orbit={c,r:it.radius,theta:th,thetaT:th,phi,phiT:phi,dist,distT:dist};
+ const th=Math.atan2(camera.position.x-c.x,camera.position.z-c.z);const dist=it.radius*(arch?2.1:2.7)/clamp(camera.aspect,.48,1),phi=arch?.3:.42;
+ orbit={c,r:it.radius,theta:th,thetaT:th,phi,phiT:phi,dist,distT:dist,max:dist*1.9,over:0};
  const to=orbitPos();tween(to,c.clone(),clamp(1.3+camera.position.distanceTo(to)/220,1.4,3.4),()=>{mode='inspect';});
  if(it.model&&it.type==='product'&&!idle)it.revealTo=1;openPanel(it);hideHint();}
 function leaveInspect(){if(!cur||mode==='tween')return;settle(cur);closePanel();const s=save;
@@ -499,7 +499,13 @@ $('#eHour').addEventListener('input',e=>{env.hour=+e.target.value;env.live=false
 $('#ePlay').addEventListener('click',()=>{env.play=!env.play;env.live=false;$('#ePlay').setAttribute('aria-pressed',String(env.play));$('#eNow').setAttribute('aria-pressed','false');});
 $('#eNow').addEventListener('click',()=>{const d=new Date();env.hour=d.getHours()+d.getMinutes()/60+d.getSeconds()/3600;env.live=true;env.play=false;$('#eNow').setAttribute('aria-pressed','true');$('#ePlay').setAttribute('aria-pressed','false');syncTimeUI();});
 $('#eSpeed').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;env.secPerDay=+b.dataset.s;for(const x of $('#eSpeed').children)x.setAttribute('aria-pressed',String(x===b));});
-$('#bEnv').addEventListener('click',()=>{const el=$('#env');el.hidden=!el.hidden;$('#bEnv').setAttribute('aria-expanded',String(!el.hidden));hideHint();});
+function showEnv(v){$('#env').hidden=!v;$('#bEnv').setAttribute('aria-expanded',String(v));document.body.classList.toggle('envopen',v);}
+$('#bEnv').addEventListener('click',()=>{showEnv($('#env').hidden);hideHint();});$('#xEnv').addEventListener('click',()=>showEnv(false));
+// phone menu: everything that is not needed at every moment
+function closeMenu(){const was=$('#more').classList.contains('open');$('#more').classList.remove('open');$('#bMenu').setAttribute('aria-expanded','false');return was;}
+$('#bMenu').addEventListener('click',()=>{const v=$('#more').classList.toggle('open');$('#bMenu').setAttribute('aria-expanded',String(v));});
+$('#more').addEventListener('click',closeMenu);
+$('#bHelp').addEventListener('click',()=>{$('#help').hidden=false;$('#xHelp').focus();hideHint();});$('#xHelp').addEventListener('click',()=>$('#help').hidden=true);$('#help').addEventListener('click',e=>{if(e.target===$('#help'))$('#help').hidden=true;});
 
 /* ---------- interface ---------- */
 const panel=$('#panel');let panelOpen=false;
@@ -511,8 +517,14 @@ function openPanel(it){const dormant=idle&&it.type==='product';
  $('#pPrice').textContent=dormant?'':(it.price||'');$('#pPrice').hidden=dormant||!it.price;
  const go=$('#pGo');go.hidden=it.world==='under';go.textContent=dormant||it.id==='entrance'?'Descend to KOBLIVRA':it.type==='product'?'Acquire':'Inquire';
  $('#pBack').textContent=it.world==='under'?'Return':'Return to landscape';$('#pMsg').textContent='';
- panel.classList.add('open');panelOpen=true;}
-function closePanel(){panel.classList.remove('open');panelOpen=false;}
+ fold(false);$('#pBody').scrollTop=0;panel.classList.add('open');panelOpen=true;document.body.classList.add('sheet');showEnv(false);}
+function closePanel(){panel.classList.remove('open');panelOpen=false;document.body.classList.remove('sheet');}
+// on phones the panel is a sheet: tap or swipe its handle to fold it down to the title and see more of the object
+let panelH=0;new ResizeObserver(()=>{panelH=panel.offsetHeight;}).observe(panel);
+const fold=v=>{panel.classList.toggle('folded',v);$('#pGrip').setAttribute('aria-expanded',String(!v));};
+{const g=$('#pGrip');let y0=null,done=false;g.addEventListener('pointerdown',e=>{y0=e.clientY;done=false;g.setPointerCapture(e.pointerId);});
+ g.addEventListener('pointermove',e=>{if(y0===null||done)return;const d=e.clientY-y0;if(Math.abs(d)>18){done=true;fold(d>0);}});
+ g.addEventListener('pointerup',()=>y0=null);g.addEventListener('pointercancel',()=>y0=null);g.addEventListener('click',()=>{if(!done)fold(!panel.classList.contains('folded'));done=false;});}
 function setMatButtons(v){for(const b of $('#pMat').children)b.setAttribute('aria-pressed',String(+b.dataset.m===v));}
 $('#pMat').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!cur)return;cur.revealTo=+b.dataset.m;setMatButtons(cur.revealTo);});
 $('#pBack').addEventListener('click',leaveInspect);
@@ -559,39 +571,86 @@ function closeBook(){$('#book').hidden=true;}
 $('#bPrev').addEventListener('click',()=>turn(-1));$('#bNext').addEventListener('click',()=>turn(1));$('#bClose').addEventListener('click',closeBook);
 $('#spread').addEventListener('click',e=>{const pg=e.target.closest('.pg');if(!pg)return;const r=pg.getBoundingClientRect(),inn=pg.firstElementChild;inn.style.transformOrigin=`${(e.clientX-r.left)/r.width*100}% ${(e.clientY-r.top)/r.height*100}%`;pg.classList.toggle('zoom');});
 
-/* ---------- input ---------- */
-const ptrs=new Map();let drag=null,pinch=null,lastMove=0;const keys={};
+/* ---------- input ----------
+   Touch     swipe up or down: move · swipe right or left: rise or descend · hold, then drag: orbit · pinch: zoom · tap: select
+   Trackpad  two fingers slide: the same as a swipe · pinch: zoom to the cursor · click, hold, then drag: orbit
+   Mouse     drag: move · hold, then drag: orbit · right-drag: look · wheel: rise or descend */
+const SIDEWAYS='height';   // what a sideways swipe does: 'height' (right rises, left descends) or 'move' (slides sideways over the land)
+const HOLD=280;            // milliseconds a finger rests before dragging orbits
+const ptrs=new Map();let drag=null,pinch=0,lastMove=0;const keys={};
 const ndc=new THREE.Vector2(),tip=$('#tip');
-function pickAt(x,y){ndc.set(x/innerWidth*2-1,-(y/innerHeight)*2+1);ray.setFromCamera(ndc,camera);const h=ray.intersectObjects(world==='surface'?surfPick:underPick,false)[0];return h&&h.object.userData.item;}
-function pinchState(){const p=[...ptrs.values()];return{d:Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)||1,a:Math.atan2(p[1].y-p[0].y,p[1].x-p[0].x),mx:(p[0].x+p[1].x)/2,my:(p[0].y+p[1].y)/2};}
-function pan(dx,dy,t){const k=(ctl.alt*1.25+10)/innerHeight*1.5;const fx=-Math.sin(ctl.yaw),fz=-Math.cos(ctl.yaw),rx=Math.cos(ctl.yaw),rz=-Math.sin(ctl.yaw);
- const mx=(fx*dy-rx*dx)*k,mz=(fz*dy-rz*dx)*k;ctl.x+=mx;ctl.z+=mz;const dt=Math.max(.008,(t-lastMove)/1000);lastMove=t;ctl.vx=lerp(ctl.vx,mx/dt,.5);ctl.vz=lerp(ctl.vz,mz/dt,.5);}
+const gnd=(x,z)=>world==='surface'?Hfast(x,z):0,near=(a,b)=>world==='surface'?b+wrap(a-b):a; // near: the copy of a wrapped coordinate closest to b
+function pickHit(x,y){ndc.set(x/innerWidth*2-1,-(y/innerHeight)*2+1);ray.setFromCamera(ndc,camera);return ray.intersectObjects(world==='surface'?surfPick:underPick,false)[0];}
+function pickAt(x,y){const h=pickHit(x,y);return h&&h.object.userData.item;}
+// the place on the land, or the object, that a screen point refers to
+function aim(x,y,centre){const h=pickHit(x,y),far=world==='surface'?240:45,o=ray.ray.origin,d=ray.ray.direction;
+ if(h&&h.distance<far*2){const it=h.object.userData.item;return centre&&it?it.site.position.clone().add(it.center):h.point.clone();}
+ let a=0;for(let t=2;t<far;t*=1.12){if(o.y+d.y*t<gnd(o.x+d.x*t,o.z+d.z*t)){for(let q=0;q<8;q++){const m=(a+t)/2;if(o.y+d.y*m<gnd(o.x+d.x*m,o.z+d.z*m))t=m;else a=m;}return o.clone().addScaledVector(d,t);}a=t;}
+ return o.clone().addScaledVector(d,far*.5);}
+function pan(dx,dy,gain=1){const k=(ctl.alt*1.25+10)/innerHeight*1.5*gain,fx=-Math.sin(ctl.yaw),fz=-Math.cos(ctl.yaw),rx=Math.cos(ctl.yaw),rz=-Math.sin(ctl.yaw);
+ const mx=(fx*dy-rx*dx)*k,mz=(fz*dy-rz*dx)*k;ctl.x+=mx;ctl.z+=mz;return[mx,mz];}
+const glide=([mx,mz],t)=>{const dt=Math.max(.008,(t-lastMove)/1000);lastMove=t;ctl.vx=lerp(ctl.vx,mx/dt,.5);ctl.vz=lerp(ctl.vz,mz/dt,.5);};
+const rise=k=>{ctl.altT=clamp(ctl.altT*Math.exp(k),LIM[world].min,LIM[world].max);};
+// a swipe follows one direction at a time, so moving forward never changes the height by accident
+function lane(s,dx,dy){s.ax=(s.ax||0)*.88+Math.abs(dx);s.ay=(s.ay||0)*.88+Math.abs(dy);
+ if(!s.axis)s.axis=s.ax>s.ay*1.2?'x':'y';else if(s.axis==='y'&&s.ax>s.ay*3)s.axis='x';else if(s.axis==='x'&&s.ay>s.ax*3)s.axis='y';return s.axis;}
+function swipe(s,dx,dy,gain,full){if(SIDEWAYS==='move')return pan(dx,dy,gain);if(lane(s,dx,dy)==='y')return pan(0,dy,gain);rise(dx/full*1.6);return[0,0];}
+// turn around a fixed point; the camera keeps its distance and stays within the height limits
+function orbitBy(P,dx,dy){const px=near(P.x,ctl.x),pz=near(P.z,ctl.z),a=-dx*.0055,ox=ctl.x-px,oz=ctl.z-pz,x=ox*Math.cos(a)+oz*Math.sin(a),z=oz*Math.cos(a)-ox*Math.sin(a);
+ ctl.yaw+=a;ctl.vx=ctl.vz=0;const hd=Math.max(.5,Math.hypot(x,z)),y=ctl.gy+ctl.alt-P.y,R=Math.hypot(hd,y),el=Math.atan2(y,hd),L=LIM[world];
+ let e=clamp(el+dy*.004,.02,1.3),k=R*Math.cos(e)/hd,g=gnd(px+x*k,pz+z*k),alt=P.y+R*Math.sin(e)-g;
+ if((alt<L.min&&e<el)||(alt>L.max&&e>el)){e=el;k=1;g=gnd(px+x,pz+z);alt=P.y+y-g;}
+ ctl.pitch=clamp(ctl.pitch-(e-el),-1.3,.25);ctl.x=px+x*k;ctl.z=pz+z*k;ctl.gy=g;ctl.alt=ctl.altT=clamp(alt,L.min,L.max);}
+// zoom towards a point, eased over a few frames
+let zq=0,zoomP=null;
+function zoom(l,x,y){if(mode==='inspect'){const o=orbit,want=o.distT*Math.exp(-l);o.distT=clamp(want,o.r*1.1,o.max);o.over=l>0?0:want>o.max?o.over-l:o.over;if(o.over>.3)leaveInspect();return;} // pulling back far enough returns to the landscape
+ if(mode!=='explore')return;if(l*zq<0)zq=0;zq+=l;zoomP=aim(x,y);}
+function stepZoom(dt){if(!zoomP||Math.abs(zq)<.0005){zq=0;return;}const L=LIM[world],k=zq*(1-Math.exp(-dt*11));zq-=k;
+ if(k<0&&ctl.alt>=L.max-.05){zq=0;return;}const P=zoomP,px=near(P.x,ctl.x),pz=near(P.z,ctl.z),y=ctl.gy+ctl.alt;if(k>0&&Math.hypot(ctl.x-px,ctl.z-pz)<6){zq=0;return;}
+ const f=Math.exp(-k);ctl.x=px+(ctl.x-px)*f;ctl.z=pz+(ctl.z-pz)*f;const g=gnd(ctl.x,ctl.z);ctl.gy=g;ctl.alt=ctl.altT=clamp(P.y+(y-P.y)*f-g,L.min,L.max);}
+
+const holdEl=$('#hold');
+const release=()=>{holdEl.classList.remove('on');if(drag)clearTimeout(drag.timer);};
+const spread=()=>{const p=[...ptrs.values()];return Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)||1;};
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
- if(ptrs.size===1){drag={x0:e.clientX,y0:e.clientY,t0:performance.now(),moved:0,rot:e.button===2||e.ctrlKey||e.shiftKey||e.altKey};ctl.vx=ctl.vz=0;lastMove=e.timeStamp;}
- if(ptrs.size===2){if(drag)drag.moved=99;pinch=pinchState();}tip.style.opacity=0;});
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});tip.style.opacity=0;closeMenu();
+ if(ptrs.size===1){const finger=e.pointerType!=='mouse',d=drag={x0:e.clientX,y0:e.clientY,t0:performance.now(),ts:e.timeStamp,far:0,finger,how:e.button===2||e.ctrlKey||e.shiftKey||e.altKey?'look':null};ctl.vx=ctl.vz=0;zq=0;lastMove=e.timeStamp;
+  if(!d.how)d.timer=setTimeout(()=>{if(drag!==d||d.how||mode!=='explore')return;d.how='orbit';d.pivot=pickHit(d.x0,d.y0)?aim(d.x0,d.y0,true):aim(innerWidth/2,innerHeight/2,true);
+   if(finger){holdEl.style.left=d.x0+'px';holdEl.style.top=d.y0+'px';holdEl.classList.add('on');if(navigator.vibrate)navigator.vibrate(8);}},HOLD);}
+ else if(ptrs.size===2){release();if(drag){drag.how='pinch';drag.far=99;}pinch=spread();}});
 canvas.addEventListener('pointermove',e=>{
  if(!ptrs.has(e.pointerId)){if(mode==='explore'&&!touch){const it=pickAt(e.clientX,e.clientY);canvas.style.cursor=it?'pointer':'grab';if(it){tip.textContent=idle&&it.type==='product'?'Withheld':it.name;tip.style.transform=`translate(${e.clientX+14}px,${e.clientY+12}px)`;tip.style.opacity=1;}else tip.style.opacity=0;}return;}
  const p=ptrs.get(e.pointerId),dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
- if(ptrs.size===2){const ps=pinchState(),ratio=ps.d/pinch.d,da=ps.a-pinch.a;
-  if(mode==='explore'){ctl.altT=clamp(ctl.altT/ratio,LIM[world].min,LIM[world].max);ctl.yaw+=da;pan((ps.mx-pinch.mx),(ps.my-pinch.my),e.timeStamp);}
-  else if(mode==='inspect'){orbit.distT=clamp(orbit.distT/ratio,orbit.r*1.1,orbit.r*5);orbit.thetaT-=da;}
-  pinch=ps;return;}
- if(!drag)return;drag.moved+=Math.abs(dx)+Math.abs(dy);
- if(mode==='explore'){if(drag.rot){ctl.yaw-=dx*.0035;ctl.pitch=clamp(ctl.pitch-dy*.003,-1.15,.08);}else pan(dx,dy,e.timeStamp);}
- else if(mode==='inspect'){orbit.thetaT-=dx*.006;orbit.phiT=clamp(orbit.phiT+dy*.004,.04,1.25);}
+ if(ptrs.size===2&&drag){const d=spread(),[a,b]=[...ptrs.values()];zoom(Math.log(d/pinch),(a.x+b.x)/2,(a.y+b.y)/2);pinch=d;hideHint();return;}
+ const d=drag;if(!d||d.how==='pinch')return;d.far=Math.max(d.far,Math.hypot(e.clientX-d.x0,e.clientY-d.y0));
+ if(mode==='inspect'){release();if(d.far>4){orbit.thetaT-=dx*.006;orbit.phiT=clamp(orbit.phiT+dy*.004,.04,1.25);}return;}
+ if(mode!=='explore')return;
+ // on a slow frame the timer can beat a drag that started in time: go by when the finger really moved
+ if(d.how==='orbit'&&!d.sure&&d.far>(d.finger?9:4)){d.sure=true;if(e.timeStamp-d.ts<HOLD){release();d.how='move';}}
+ if(!d.how){if(d.far<(d.finger?9:4))return;clearTimeout(d.timer);d.how='move';}
+ if(d.how==='orbit'){if(d.far>4)holdEl.classList.remove('on');orbitBy(d.pivot,dx,dy);}
+ else if(d.how==='look'){ctl.yaw-=dx*.0035;ctl.pitch=clamp(ctl.pitch-dy*.003,-1.15,.08);}
+ else glide(d.finger?swipe(d,dx,dy,2.2,innerWidth):pan(dx,dy),e.timeStamp);
  hideHint();});
-function endPtr(e){ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;
- if(drag&&ptrs.size===0){if(drag.moved<7&&performance.now()-drag.t0<500)onTap(e.clientX,e.clientY);if(e.timeStamp-lastMove>90){ctl.vx=ctl.vz=0;}drag=null;}}
+function endPtr(e){ptrs.delete(e.pointerId);if(ptrs.size)return;release();const d=drag;drag=null;if(!d)return;
+ if(e.type==='pointerup'&&d.far<9&&d.how!=='look'&&performance.now()-d.t0<500)onTap(e.clientX,e.clientY);if(e.timeStamp-lastMove>90)ctl.vx=ctl.vz=0;}
 canvas.addEventListener('pointerup',endPtr);canvas.addEventListener('pointercancel',endPtr);
 function onTap(x,y){const it=pickAt(x,y);if(!it||mode!=='explore')return;tip.style.opacity=0;
  if(it.type==='book')openBook();else enterInspect(it);}
-canvas.addEventListener('wheel',e=>{e.preventDefault();const s=Math.exp(e.deltaY*(e.ctrlKey?.01:.0012));
- if(mode==='explore'){ctl.altT=clamp(ctl.altT*s,LIM[world].min,LIM[world].max);if(e.deltaX&&!e.ctrlKey)pan(-e.deltaX*.6,0,e.timeStamp);}
- else if(mode==='inspect')orbit.distT=clamp(orbit.distT*s,orbit.r*1.1,orbit.r*5);hideHint();},{passive:false});
+// one stream of wheel events is either a trackpad slide or a mouse wheel; the first event decides
+let slide={t:-1e9};
+const notch=e=>{const v=e.deltaY||e.deltaX,w=e.wheelDeltaY||e.wheelDeltaX||0;return e.deltaMode!==0||(!(e.deltaX&&e.deltaY)&&Math.abs(v)>=50&&w!==0&&w%120===0);};
+canvas.addEventListener('wheel',e=>{e.preventDefault();hideHint();
+ if(e.ctrlKey||e.metaKey){zoom(clamp(-e.deltaY*.01,-.3,.3),e.clientX,e.clientY);return;}
+ if(e.timeStamp-slide.t>250)slide={mouse:notch(e)};slide.t=e.timeStamp;
+ if(slide.mouse){const v=(e.deltaY||e.deltaX)*(e.deltaMode?33:1);if(mode==='explore')rise(v*.0012);else if(mode==='inspect')zoom(-v*.0012);return;}
+ if(mode==='explore'){swipe(slide,-e.deltaX,-e.deltaY,1.3,700);ctl.vx=ctl.vz=0;}
+ else if(mode==='inspect'){orbit.thetaT+=e.deltaX*.004;orbit.phiT=clamp(orbit.phiT-e.deltaY*.003,.04,1.25);}},{passive:false});
+// Safari reports trackpad pinches as gesture events; on phones the pointer code above already handles them
+let gs=1;for(const n of['gesturestart','gesturechange','gestureend'])addEventListener(n,e=>{e.preventDefault();if(touch||e.target!==canvas)return;if(n==='gesturestart')gs=1;else if(n==='gesturechange'){zoom(Math.log(e.scale/gs),e.clientX,e.clientY);gs=e.scale;hideHint();}},{passive:false});
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();
  if(!$('#book').hidden){if(k==='arrowright')turn(1);if(k==='arrowleft')turn(-1);if(k==='escape')closeBook();return;}
- if(k==='escape'){if(!$('#index').hidden)closeIndex();else if(cur)leaveInspect();return;}
+ if(k==='escape'){if(closeMenu())return;if(!$('#help').hidden)$('#help').hidden=true;else if(!$('#index').hidden)closeIndex();else if(cur)leaveInspect();return;}
  if(e.target.closest&&e.target.closest('button'))return;keys[k]=true;hideHint();});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;});
@@ -606,7 +665,7 @@ function stepExplore(dt){const L=LIM[world];
  const mf=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0),ms=(keys.d?1:0)-(keys.a?1:0),tk=(keys.q||keys.arrowleft?1:0)-(keys.e||keys.arrowright?1:0);
  if(mf||ms){const sp=world==='surface'?ctl.alt*1.4+18:7;ctl.vx=damp(ctl.vx,(fx*mf+rx*ms)*sp,4,dt);ctl.vz=damp(ctl.vz,(fz*mf+rz*ms)*sp,4,dt);}
  ctl.yaw+=tk*dt*.9;if(keys.r)ctl.altT=clamp(ctl.altT*(1+dt*.9),L.min,L.max);if(keys.f)ctl.altT=clamp(ctl.altT*(1-dt*.9),L.min,L.max);
- const dragging=drag&&!drag.rot&&ptrs.size;
+ stepZoom(dt);const dragging=drag&&drag.how!=='look'&&ptrs.size;
  if(!dragging){ctl.x+=ctl.vx*dt;ctl.z+=ctl.vz*dt;if(!(mf||ms)){const d=Math.exp(-dt*2.6);ctl.vx*=d;ctl.vz*=d;}}
  ctl.alt=damp(ctl.alt,ctl.altT,4,dt);
  let g;
@@ -638,7 +697,7 @@ function frame(){const raw=clock.getDelta(),dt=Math.min(raw,.05);adapt(raw);step
  // ceramic to material
  for(const it of models){if(!it.model||it.revealT===it.revealTo)continue;it.revealT=it.revealTo>it.revealT?Math.min(it.revealTo,it.revealT+dt/1.6):Math.max(it.revealTo,it.revealT-dt/1.6);it.model.uCer.value=1-ease(it.revealT);}
  // keep the inspected object clear of the panel
- const wide=vw>820;shiftX=damp(shiftX,panelOpen&&wide?190:0,4,dt);shiftY=damp(shiftY,panelOpen&&!wide?vh*.23:0,4,dt);
+ const wide=vw>820;shiftX=damp(shiftX,panelOpen&&wide?190:0,4,dt);shiftY=damp(shiftY,panelOpen&&!wide?panelH/2:0,4,dt);
  if(Math.abs(shiftX)+Math.abs(shiftY)>.5)camera.setViewOffset(vw,vh,shiftX,shiftY,vw,vh);else if(camera.view&&camera.view.enabled)camera.clearViewOffset();
  renderer.render(world==='surface'?surface:under,camera);
  requestAnimationFrame(frame);}
