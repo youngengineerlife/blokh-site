@@ -65,7 +65,7 @@ Cloudflare Pages, or any web server.
 | Forward, back | Swipe down, up | Slide two fingers down, up | Drag |
 | Rise, descend | Swipe right, left | Slide two fingers right, left | Wheel |
 | Zoom to a spot | Spread, pinch | Spread, pinch | Ctrl + wheel |
-| Orbit | Hold, then drag | Click and hold, then drag | Hold, then drag |
+| Look around | Hold, then drag | Click and hold, then drag | Hold, then drag, or right-drag |
 | Select | Tap | Click | Click |
 
 `SIDEWAYS` in the input section of `src/main.js` decides what a sideways swipe does: `'height'` or `'move'`.

@@ -30,7 +30,7 @@ catch(e){$('#load').textContent='This environment needs WebGL, which this browse
 const PR_MAX=Math.min(devicePixelRatio,touch?1.5:1.75);let pr=PR_MAX;renderer.setPixelRatio(pr);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
-const camera=new THREE.PerspectiveCamera(50,1,.4,1500);camera.layers.enable(1); // layer 1: sky, air, weather and grass, which take no part in corner shading
+const camera=new THREE.PerspectiveCamera(50,1,.4,2600);camera.layers.enable(1); // layer 1: sky, air, weather and grass, which take no part in corner shading
 const air=o=>{o.layers.set(1);return o;};
 
 /* ---------- textures ---------- */
@@ -157,9 +157,9 @@ async function loadModels(){const far=a=>Math.hypot(wrap(a.x-ctl.x),wrap(a.z-ctl
  await Promise.all([run(),run()]);}
 function drop(it){it.failed=true;const k=surfPick.indexOf(it.hit);if(k>=0)surfPick.splice(k,1);const c=colliders.findIndex(o=>o.it===it);if(c>=0)colliders.splice(c,1);renderIndex();}
 
-/* ---------- the drawn land: a wide grid of 8 m cells, and a fine one around the visitor that melts into it ----------
-   Both follow the camera. When they step, known samples are shifted and only the new edge rows are computed. */
-const S=2000,N=250,TC=S/N,SNAP=TC*2,FC=touch?4:2,FN=touch?64:160,FH=FC*FN/2,MELT=24; // FH: half the width of the fine grid
+/* ---------- the drawn land: a fine grid around the visitor, a wide one of 8 m cells, and a far one of 32 m cells ----------
+   The far one reaches half the world away, the furthest there is before the land repeats. Each melts into the next. All follow the camera. When they step, known samples are shifted and only the new edge rows are computed. */
+const S=2048,N=256,TC=S/N,SNAP=32,FC=touch?4:2,FN=touch?64:160,FH=FC*FN/2,MELT=24; // FH: half the width of the fine grid
 function makeGrid(n,cell,hole,take){const R1=n+1,NV=R1*R1,half=n*cell/2,o={n,cell,R1,NV,half,cx:NaN,cz:NaN,Y:new Float32Array(NV),Reg:new Float32Array(NV*4),Cl:new Float32Array(NV*2)};
  let Y2=new Float32Array(NV),R2=new Float32Array(NV*4),C2=new Float32Array(NV*2);
  const P=o.P=new Float32Array(NV*3),Nr=o.N=new Float32Array(NV*3),C=o.C=new Float32Array(NV*3).fill(1),geo=o.geo=new THREE.BufferGeometry(),idx=[];
@@ -180,26 +180,29 @@ function makeGrid(n,cell,hole,take){const R1=n+1,NV=R1*R1,half=n*cell/2,o={n,cel
    const nx=(Y[i?k-1:k]-Y[i<n?k+1:k])*q,nz=(Y[k+u]-Y[k+d])*q,l=1/Math.sqrt(nx*nx+1+nz*nz),a=k*3,y=Y[k];P[a+1]=y;Nr[a]=nx*l;Nr[a+1]=l;Nr[a+2]=nz*l;
    const c=1-((Y[k-(i<m?i:m)]+Y[k+(n-i<m?n-i:m)]+Y[k+U]+Y[k+D])*.25-y)*.022;C[a]=C[a+1]=C[a+2]=c<.62?.62:c>1.06?1.06:c;}}};
  o.send=()=>{for(const a of Object.values(geo.attributes))a.needsUpdate=true;};
- const mesh=o.mesh=new THREE.Mesh(geo,sandMat);mesh.receiveShadow=true;mesh.castShadow=!touch;mesh.frustumCulled=false;surface.add(mesh);return o;}
+ const mesh=o.mesh=new THREE.Mesh(geo,sandMat);mesh.receiveShadow=true;mesh.castShadow=!touch&&cell<20;mesh.frustumCulled=false;surface.add(mesh);return o;}
 const keep=(k,Reg,Cl)=>{const r=SMP.r;Reg[k*4]=r[0];Reg[k*4+1]=r[1];Reg[k*4+2]=r[2];Reg[k*4+3]=r[3];Cl[k*2]=r[4];Cl[k*2+1]=SMP.t;};
 // small unevenness only the fine grid can show
 const lump=(x,z,c)=>{const p=W/c,fx=x/c,fz=z/c,i=Math.floor(fx),j=Math.floor(fz),u=fx-i,v=fz-j,a=u*u*(3-2*u),b=v*v*(3-2*v),h=(q,r)=>hash3((((i+q)%p)+p)%p,(((j+r)%p)+p)%p,c*10|0);return lerp(lerp(h(0,0),h(1,0),a),lerp(h(0,1),h(1,1),a),b)-.5;};
-const wide=makeGrid(N,TC,FH,(k,x,z,Y,Reg,Cl)=>{Y[k]=flatten(x,z,sample(x,z));keep(k,Reg,Cl);});
+const plain=(k,x,z,Y,Reg,Cl)=>{Y[k]=flatten(x,z,sample(x,z));keep(k,Reg,Cl);};
+const distant=makeGrid(W/32,32,S/2,plain),wide=makeGrid(N,TC,FH,plain);
 const fine8=makeGrid(FN,FC,0,(k,x,z,Y,Reg,Cl)=>{const h=sample(x,z),r=SMP.r,a=r[0]*.16+r[1]*.4+r[2]*2.6+r[3]*.01+r[4]*2.2;Y[k]=flatten(x,z,h+a*(lump(x,z,6.4)+.45*lump(x,z,3.2)));keep(k,Reg,Cl);});
 let tcx=NaN,tcz=NaN;
-// height and slope of the wide grid exactly as its triangles are drawn
-function onWide(lx,lz,out){const fx=clamp((lx+S/2)/TC,0,N-.0001),fz=clamp((lz+S/2)/TC,0,N-.0001),i=Math.floor(fx),j=Math.floor(fz),u=fx-i,v=fz-j,R=wide.R1,a=j*R+i,b=a+1,c=a+R,d=c+1,low=u+v<=1;
+// height and slope of a grid exactly as its triangles are drawn
+function onGrid(g,lx,lz,out){const n=g.n,fx=clamp((lx+g.half)/g.cell,0,n-.0001),fz=clamp((lz+g.half)/g.cell,0,n-.0001),i=Math.floor(fx),j=Math.floor(fz),u=fx-i,v=fz-j,R=g.R1,a=j*R+i,b=a+1,c=a+R,d=c+1,low=u+v<=1;
  const wa=low?1-u-v:0,wb=low?u:1-v,wc=low?v:1-u,wd=low?0:u+v-1,mix=(A,s,o)=>A[a*s+o]*wa+A[b*s+o]*wb+A[c*s+o]*wc+A[d*s+o]*wd;
- out[0]=mix(wide.Y,1,0);if(out.length>1){out[1]=mix(wide.N,3,0);out[2]=mix(wide.N,3,1);out[3]=mix(wide.N,3,2);out[4]=mix(wide.C,3,0);}return out;}
-const wv=new Float32Array(5),w1=new Float32Array(1),melt=(lx,lz)=>sstep(FH,FH-MELT,Math.max(Math.abs(lx),Math.abs(lz)));
+ out[0]=mix(g.P,3,1);if(out.length>1){out[1]=mix(g.N,3,0);out[2]=mix(g.N,3,1);out[3]=mix(g.N,3,2);out[4]=mix(g.C,3,0);}return out;}
+const wv=new Float32Array(5),w1=new Float32Array(1);
+// bend the rim of one grid onto the next coarser one, so there is never a gap or a visible line between them
+function meltInto(g,outer,rim){const n=g.n,edge=Math.ceil(rim/g.cell);for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){const r=Math.min(i,j,n-i,n-j);if(r>=edge){if(i<n-edge)i=n-edge;continue;}
+  const k=(j*g.R1+i)*3,e=sstep(0,rim,r*g.cell);onGrid(outer,g.P[k],g.P[k+2],wv);g.P[k+1]=lerp(wv[0],g.P[k+1],e);for(let q=0;q<3;q++)g.N[k+q]=lerp(wv[1+q],g.N[k+q],e);g.C[k]=g.C[k+1]=g.C[k+2]=lerp(wv[4],g.C[k],e);}}
 function updateTerrain(cx,cz){const sx=Math.round(cx/SNAP)*SNAP,sz=Math.round(cz/SNAP)*SNAP;if(sx===tcx&&sz===tcz)return;
- wide.move(sx,sz);wide.shade();wide.send();fine8.move(sx,sz);fine8.shade();
- const g=fine8;for(let k=0;k<g.NV;k++){const x=g.P[k*3],z=g.P[k*3+2],e=melt(x,z);if(e>=1)continue;onWide(x,z,wv);g.P[k*3+1]=lerp(wv[0],g.P[k*3+1],e);for(let q=0;q<3;q++)g.N[k*3+q]=lerp(wv[1+q],g.N[k*3+q],e);g.C[k*3]=g.C[k*3+1]=g.C[k*3+2]=lerp(wv[4],g.C[k*3],e);}
- g.send();tcx=sx;tcz=sz;wide.mesh.position.set(sx,0,sz);g.mesh.position.set(sx,0,sz);}
+ for(const g of[distant,wide,fine8]){g.move(sx,sz);g.shade();if(g===wide)meltInto(g,distant,96);else if(g===fine8)meltInto(g,wide,MELT);g.send();g.mesh.position.set(sx,0,sz);}
+ tcx=sx;tcz=sz;}
 // height of the drawn ground under any point near the camera (cheap: reads the grids)
 function Hfast(x,z){const lx=wrap(x-tcx),lz=wrap(z-tcz);if(!(Math.abs(lx)<S/2-TC&&Math.abs(lz)<S/2-TC))return H(x,z);
  if(Math.abs(lx)<FH&&Math.abs(lz)<FH){const g=fine8,fx=(lx+FH)/FC,fz=(lz+FH)/FC,i=Math.min(FN-1,Math.floor(fx)),j=Math.min(FN-1,Math.floor(fz)),u=fx-i,v=fz-j,R=g.R1,a=(j*R+i)*3+1,Y=g.P;return lerp(lerp(Y[a],Y[a+3],u),lerp(Y[a+R*3],Y[a+R*3+3],u),v);}
- return onWide(lx,lz,w1)[0];}
+ return onGrid(wide,lx,lz,w1)[0];}
 
 /* ---------- stones and grass, placed by a fixed pattern so they wrap with the world; each region has its own ---------- */
 function rockGeo(sd){const g=new THREE.IcosahedronGeometry(1,1),p=g.attributes.position,v=new THREE.Vector3();
@@ -365,13 +368,13 @@ const KF=[[0,NIGHT],[5,NIGHT],
  [19.6,{top:'#1d2130',mid:'#3c3a48',hor:'#5a4a4c',sun:'#8fa3c8',si:.3,hs:'#3a3d4c',hg:'#17171b',hi:.5}],
  [21,NIGHT],[24,NIGHT]].map(([h,k])=>[h,{top:C(k.top),mid:C(k.mid),hor:C(k.hor),sun:C(k.sun),si:k.si,hs:C(k.hs),hg:C(k.hg),hi:k.hi}]);
 const WX={
- clear:   {label:'Clear',   near:150,far:820,tint:'#ffffff',ta:0,  sun:1,  hemi:1,   wind:1,  haze:1,  grain:1,  rain:0,wet:0,stars:1,glow:1,snow:0,storm:0},
- overcast:{label:'Overcast',near:100,far:600,tint:'#b9bab9',ta:.55,sun:.22,hemi:1.25,wind:1.4,haze:.9, grain:.8, rain:0,wet:0,stars:0,glow:.1,snow:0,storm:0},
- mist:    {label:'Mist',    near:8,far:170,tint:'#dedcd9',ta:.6, sun:.45,hemi:1.15,wind:.5, haze:1.6,grain:.4, rain:0,wet:0,stars:0,glow:.3,snow:0,storm:0},
- dust:    {label:'Dust storm',near:12,far:230,tint:'#a58469',ta:.7,sun:.3,hemi:1.05,wind:6, haze:3.6,grain:2.2,rain:0,wet:0,stars:0,glow:.2,snow:0,storm:0},
- storm:   {label:'Thunderstorm',near:40,far:380,tint:'#59626c',ta:.75,sun:.08,hemi:.8,wind:3.2,haze:.5,grain:0,rain:1.5,wet:1,stars:0,glow:0,snow:0,storm:1},
- snow:    {label:'Snow',    near:50,far:420,tint:'#e2e7ec',ta:.6, sun:.25,hemi:1.25,wind:.7,haze:.4,grain:0,rain:0,wet:.2,stars:0,glow:.1,snow:1,storm:0},
- rain:    {label:'Rain',    near:60,far:470,tint:'#98a1a5',ta:.6, sun:.15,hemi:1.1, wind:1.6,haze:.6, grain:0,  rain:1,wet:1,stars:0,glow:0,snow:0,storm:0}};
+ clear:   {label:'Clear',   near:230,far:1180,tint:'#ffffff',ta:0,  sun:1,  hemi:1,   wind:1,  haze:1,  grain:1,  rain:0,wet:0,stars:1,glow:1,snow:0,storm:0},
+ overcast:{label:'Overcast',near:150,far:820,tint:'#b9bab9',ta:.55,sun:.22,hemi:1.25,wind:1.4,haze:.9, grain:.8, rain:0,wet:0,stars:0,glow:.1,snow:0,storm:0},
+ mist:    {label:'Mist',    near:12,far:230,tint:'#dedcd9',ta:.6, sun:.45,hemi:1.15,wind:.5, haze:1.6,grain:.4, rain:0,wet:0,stars:0,glow:.3,snow:0,storm:0},
+ dust:    {label:'Dust storm',near:18,far:310,tint:'#a58469',ta:.7,sun:.3,hemi:1.05,wind:6, haze:3.6,grain:2.2,rain:0,wet:0,stars:0,glow:.2,snow:0,storm:0},
+ storm:   {label:'Thunderstorm',near:60,far:500,tint:'#59626c',ta:.75,sun:.08,hemi:.8,wind:3.2,haze:.5,grain:0,rain:1.5,wet:1,stars:0,glow:0,snow:0,storm:1},
+ snow:    {label:'Snow',    near:75,far:560,tint:'#e2e7ec',ta:.6, sun:.25,hemi:1.25,wind:.7,haze:.4,grain:0,rain:0,wet:.2,stars:0,glow:.1,snow:1,storm:0},
+ rain:    {label:'Rain',    near:90,far:640,tint:'#98a1a5',ta:.6, sun:.15,hemi:1.1, wind:1.6,haze:.6, grain:0,  rain:1,wet:1,stars:0,glow:0,snow:0,storm:0}};
 const WXK=Object.keys(WX);
 const env={hour:10,play:false,live:false,secPerDay:120,weather:'clear',wcycle:false,wtimer:0};
 const wc={};for(const k in WX.clear)if(typeof WX.clear[k]==='number')wc[k]=WX.clear[k];const wTint=C('#ffffff');
@@ -419,7 +422,7 @@ function stepLightning(dt){if(wc.storm<.5||world!=='surface'){flash=Math.max(0,f
  flash=Math.max(0,flash-dt*5);}
 const T={top:C(0),mid:C(0),hor:C(0),sun:C(0),hs:C(0),hg:C(0)},tc=C(0),sunV=new THREE.Vector3(),moonV=new THREE.Vector3();
 let dayK=1,nightK=0,darkUI=null;
-let wetP=0,saltWet=0,camRegT=9,regionIdx=0;const camReg=new Float32Array([1,0,0,0,0]),camRegNow=new Float32Array(5),RNEAR=[1.2,1.05,.6,1.3,.45],RFAR=[1.35,1.1,.68,1.45,.62],RHAZE=[1,1.15,1.5,.6,1.2];const concSnow=new THREE.Color().setRGB(1.02,1.04,1.08),concBase=C('#e4ded4'),concWet=C('#c9c2b6');
+let wetP=0,saltWet=0,camRegT=9,regionIdx=0;const camReg=new Float32Array([1,0,0,0,0]),camRegNow=new Float32Array(5),RNEAR=[1.2,1.05,.6,1.3,.45],RFAR=[1.3,1.15,.8,1.35,.65],RHAZE=[1,1.15,1.5,.6,1.2];const concSnow=new THREE.Color().setRGB(1.02,1.04,1.08),concBase=C('#e4ded4'),concWet=C('#c9c2b6');
 function stepEnv(dt){
  if(env.play||env.live){env.hour=(env.hour+dt*24/(env.live?86400:env.secPerDay))%24;syncTimeUI();}
  if(env.wcycle){env.wtimer+=dt;if(env.wtimer>25){env.wtimer=0;setWeather(WXK[(WXK.indexOf(env.weather)+1)%WXK.length]);}}
@@ -440,7 +443,7 @@ function stepEnv(dt){
  camRegT+=dt;if(camRegT>.25&&world==='surface'){camRegT=0;regionW(camera.position.x,camera.position.z,camRegNow);let b=0;for(let q=1;q<5;q++)if(camRegNow[q]>camRegNow[b])b=q;if(b!==regionIdx){regionIdx=b;setChrome();}}
  for(let q=0;q<5;q++)camReg[q]=lerp(camReg[q],camRegNow[q],1-Math.exp(-dt*1.2));
  let nm=0,fm=0,hm=0;for(let q=0;q<5;q++){nm+=camReg[q]*RNEAR[q];fm+=camReg[q]*RFAR[q];hm+=camReg[q]*RHAZE[q];}
- surface.fog.color.copy(T.hor);surface.fog.near=wc.near*nm;surface.fog.far=Math.min(960,wc.far*fm);surface.background.copy(T.hor);
+ surface.fog.color.copy(T.hor);surface.fog.near=wc.near*nm;surface.fog.far=Math.min(1500,wc.far*fm);surface.background.copy(T.hor);
  const u=sky.material.uniforms;u.uHor.value.copy(T.hor);u.uMid.value.copy(T.mid);u.uTop.value.copy(T.top);u.uSun.value.copy(sunV);u.uSunC.value.copy(T.sun);u.uGlow.value=wc.glow*sstep(-.08,.1,e);u.uBand.value=clamp(wc.storm*.55+wc.rain*.25,0,.6)*lerp(.25,1,dayK);u.uBandC.value.copy(T.hor).lerp(tc.set('#E2E7EC'),.6);
  sun.color.copy(T.sun).lerp(tc.set('#A9B3C1'),wc.snow*.7*dayK);sun.intensity=si*lerp(1,wc.sun,dayK);hemi.color.copy(T.hs);hemi.groundColor.copy(T.hg);hemi.intensity=hi*wc.hemi+flash*3.2;
  stars.material.opacity=nightK*wc.stars*.9;stars.visible=stars.material.opacity>.01;stars.position.copy(camera.position);
@@ -540,19 +543,19 @@ $('#bPrev').addEventListener('click',()=>turn(-1));$('#bNext').addEventListener(
 $('#spread').addEventListener('click',e=>{const pg=e.target.closest('.pg');if(!pg)return;const r=pg.getBoundingClientRect(),inn=pg.firstElementChild;inn.style.transformOrigin=`${(e.clientX-r.left)/r.width*100}% ${(e.clientY-r.top)/r.height*100}%`;pg.classList.toggle('zoom');});
 
 /* ---------- input ----------
-   Touch     swipe up or down: move · swipe right or left: rise or descend · hold, then drag: orbit · pinch: zoom · tap: select
-   Trackpad  two fingers slide: the same as a swipe · pinch: zoom to the cursor · click, hold, then drag: orbit
-   Mouse     drag: move · hold, then drag: orbit · right-drag: look · wheel: rise or descend */
+   Touch     swipe up or down: move · swipe right or left: rise or descend · hold, then drag: look around · pinch: zoom · tap: select
+   Trackpad  two fingers slide: the same as a swipe · pinch: zoom to the cursor · click, hold, then drag: look around
+   Mouse     drag: move · hold, then drag, or right-drag: look around · wheel: rise or descend */
 const SIDEWAYS='height';   // what a sideways swipe does: 'height' (right rises, left descends) or 'move' (slides sideways over the land)
-const HOLD=280;            // milliseconds a finger rests before dragging orbits
+const HOLD=280;            // milliseconds a finger rests before dragging looks around
 const ptrs=new Map();let drag=null,pinch=0,lastMove=0;const keys={};
 const ndc=new THREE.Vector2(),tip=$('#tip');
 const gnd=(x,z)=>world==='surface'?Hfast(x,z):0,near=(a,b)=>world==='surface'?b+wrap(a-b):a; // near: the copy of a wrapped coordinate closest to b
 function pickHit(x,y){ndc.set(x/innerWidth*2-1,-(y/innerHeight)*2+1);ray.setFromCamera(ndc,camera);return ray.intersectObjects(world==='surface'?surfPick:underPick,false)[0];}
 function pickAt(x,y){const h=pickHit(x,y);return h&&h.object.userData.item;}
 // the place on the land, or the object, that a screen point refers to
-function aim(x,y,centre){const h=pickHit(x,y),far=world==='surface'?240:45,o=ray.ray.origin,d=ray.ray.direction;
- if(h&&h.distance<far*2){const it=h.object.userData.item;return centre&&it?it.site.position.clone().add(it.center):h.point.clone();}
+function aim(x,y){const h=pickHit(x,y),far=world==='surface'?240:45,o=ray.ray.origin,d=ray.ray.direction;
+ if(h&&h.distance<far*2)return h.point.clone();
  let a=0;for(let t=2;t<far;t*=1.12){if(o.y+d.y*t<gnd(o.x+d.x*t,o.z+d.z*t)){for(let q=0;q<8;q++){const m=(a+t)/2;if(o.y+d.y*m<gnd(o.x+d.x*m,o.z+d.z*m))t=m;else a=m;}return o.clone().addScaledVector(d,t);}a=t;}
  return o.clone().addScaledVector(d,far*.5);}
 function pan(dx,dy,gain=1){const k=(ctl.alt*1.25+10)/innerHeight*1.5*gain,fx=-Math.sin(ctl.yaw),fz=-Math.cos(ctl.yaw),rx=Math.cos(ctl.yaw),rz=-Math.sin(ctl.yaw);
@@ -563,12 +566,8 @@ const rise=k=>{ctl.altT=clamp(ctl.altT*Math.exp(k),LIM[world].min,LIM[world].max
 function lane(s,dx,dy){s.ax=(s.ax||0)*.88+Math.abs(dx);s.ay=(s.ay||0)*.88+Math.abs(dy);
  if(!s.axis)s.axis=s.ax>s.ay*1.2?'x':'y';else if(s.axis==='y'&&s.ax>s.ay*3)s.axis='x';else if(s.axis==='x'&&s.ay>s.ax*3)s.axis='y';return s.axis;}
 function swipe(s,dx,dy,gain,full){if(SIDEWAYS==='move')return pan(dx,dy,gain);if(lane(s,dx,dy)==='y')return pan(0,dy,gain);rise(dx/full*1.6);return[0,0];}
-// turn around a fixed point; the camera keeps its distance and stays within the height limits
-function orbitBy(P,dx,dy){const px=near(P.x,ctl.x),pz=near(P.z,ctl.z),a=-dx*.0055,ox=ctl.x-px,oz=ctl.z-pz,x=ox*Math.cos(a)+oz*Math.sin(a),z=oz*Math.cos(a)-ox*Math.sin(a);
- ctl.yaw+=a;ctl.vx=ctl.vz=0;const hd=Math.max(.5,Math.hypot(x,z)),y=ctl.gy+ctl.alt-P.y,R=Math.hypot(hd,y),el=Math.atan2(y,hd),L=LIM[world];
- let e=clamp(el+dy*.004,.02,1.3),k=R*Math.cos(e)/hd,g=gnd(px+x*k,pz+z*k),alt=P.y+R*Math.sin(e)-g;
- if((alt<L.min&&e<el)||(alt>L.max&&e>el)){e=el;k=1;g=gnd(px+x,pz+z);alt=P.y+y-g;}
- ctl.pitch=clamp(ctl.pitch-(e-el),-1.3,.25);ctl.x=px+x*k;ctl.z=pz+z*k;ctl.gy=g;ctl.alt=ctl.altT=clamp(alt,L.min,L.max);}
+// look around from where you stand
+const look=(dx,dy,k)=>{ctl.yaw-=dx*.0035*k;ctl.pitch=clamp(ctl.pitch-dy*.003*k,-1.2,.8);};
 // zoom towards a point, eased over a few frames
 let zq=0,zoomP=null;
 function zoom(l,x,y){if(mode==='inspect'){const o=orbit,want=o.distT*Math.exp(-l);o.distT=clamp(want,o.r*1.1,o.max);o.over=l>0?0:want>o.max?o.over-l:o.over;if(o.over>.3)leaveInspect();return;} // pulling back far enough returns to the landscape
@@ -583,7 +582,7 @@ const spread=()=>{const p=[...ptrs.values()];return Math.hypot(p[0].x-p[1].x,p[0
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});tip.style.opacity=0;closeMenu();
  if(ptrs.size===1){const finger=e.pointerType!=='mouse',d=drag={x0:e.clientX,y0:e.clientY,t0:performance.now(),ts:e.timeStamp,far:0,finger,how:e.button===2||e.ctrlKey||e.shiftKey||e.altKey?'look':null};ctl.vx=ctl.vz=0;zq=0;lastMove=e.timeStamp;
-  if(!d.how)d.timer=setTimeout(()=>{if(drag!==d||d.how||mode!=='explore')return;d.how='orbit';d.pivot=pickHit(d.x0,d.y0)?aim(d.x0,d.y0,true):aim(innerWidth/2,innerHeight/2,true);
+  if(!d.how)d.timer=setTimeout(()=>{if(drag!==d||d.how||mode!=='explore')return;d.how='turn';ctl.vx=ctl.vz=0;
    if(finger){holdEl.style.left=d.x0+'px';holdEl.style.top=d.y0+'px';holdEl.classList.add('on');if(navigator.vibrate)navigator.vibrate(8);}},HOLD);}
  else if(ptrs.size===2){release();if(drag){drag.how='pinch';drag.far=99;}pinch=spread();}});
 canvas.addEventListener('pointermove',e=>{
@@ -594,10 +593,10 @@ canvas.addEventListener('pointermove',e=>{
  if(mode==='inspect'){release();if(d.far>4){orbit.thetaT-=dx*.006;orbit.phiT=clamp(orbit.phiT+dy*.004,.04,1.25);}return;}
  if(mode!=='explore')return;
  // on a slow frame the timer can beat a drag that started in time: go by when the finger really moved
- if(d.how==='orbit'&&!d.sure&&d.far>(d.finger?9:4)){d.sure=true;if(e.timeStamp-d.ts<HOLD){release();d.how='move';}}
+ if(d.how==='turn'&&!d.sure&&d.far>(d.finger?9:4)){d.sure=true;if(e.timeStamp-d.ts<HOLD){release();d.how='move';}}
  if(!d.how){if(d.far<(d.finger?9:4))return;clearTimeout(d.timer);d.how='move';}
- if(d.how==='orbit'){if(d.far>4)holdEl.classList.remove('on');orbitBy(d.pivot,dx,dy);}
- else if(d.how==='look'){ctl.yaw-=dx*.0035;ctl.pitch=clamp(ctl.pitch-dy*.003,-1.15,.08);}
+ if(d.how==='turn'){if(d.far>4)holdEl.classList.remove('on');look(dx,dy,d.finger?1.35:1);}
+ else if(d.how==='look')look(dx,dy,1);
  else glide(d.finger?swipe(d,dx,dy,2.2,innerWidth):pan(dx,dy),e.timeStamp);
  hideHint();});
 function endPtr(e){ptrs.delete(e.pointerId);if(ptrs.size)return;release();const d=drag;drag=null;if(!d)return;
