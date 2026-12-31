@@ -119,6 +119,11 @@ blokh-site/
 - Scans come in 512, 1024 and 2048 px (`src/scan.js` unpacks them). 2048 is used on Max only. From 1024 up they carry height,
   which gives cracks real depth close by.
 
+## Night
+
+The moon rises as the sun sets and crosses low over the hills (`moonV` in `src/main.js`), lights the land and throws shadows.
+`NIGHT` holds the night colours; `si` is the strength of the moonlight and `hi` that of the night sky.
+
 ## How the sky is made
 
 `src/clouds.js` traces a real 3D cloud layer (620 to 1080 m up) into one round picture of the whole sky, a slice per frame,

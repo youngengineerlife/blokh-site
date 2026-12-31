@@ -90,9 +90,15 @@ const HORIZON=new THREE.Color('#cbc8c4');
 surface.background=HORIZON;surface.fog=new THREE.Fog(HORIZON,90,520);
 // sky: a soft gradient, brighter and slightly cooler overhead, so air and ground read as separate
 const sky=new THREE.Mesh(new THREE.SphereGeometry(1300,48,24),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
- uniforms:{uTop:{value:new THREE.Color('#f4f3f0')},uMid:{value:new THREE.Color('#ebe8e2')},uHor:{value:HORIZON},uSun:{value:new THREE.Vector3(0,1,0)},uSunC:{value:new THREE.Color('#fff4e6')},uGlow:{value:0},uBand:{value:0},uBandC:{value:new THREE.Color('#e2e7ec')},uFlash:{value:0},...DOME},
+ uniforms:{uTop:{value:new THREE.Color('#f4f3f0')},uMid:{value:new THREE.Color('#ebe8e2')},uHor:{value:HORIZON},uSun:{value:new THREE.Vector3(0,1,0)},uSunC:{value:new THREE.Color('#fff4e6')},uGlow:{value:0},uBand:{value:0},uBandC:{value:new THREE.Color('#e2e7ec')},uFlash:{value:0},uMoon:{value:new THREE.Vector3(0,1,0)},uMoonK:{value:0},...DOME},
  vertexShader:`varying vec3 vD;void main(){vD=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.9999999;}`,
- fragmentShader:DOME_GLSL+`uniform float uFlash;uniform vec3 uTop,uMid,uHor,uSun,uSunC,uBandC;uniform float uGlow,uBand;varying vec3 vD;void main(){float y=vD.y;vec3 c=mix(uHor,uMid,smoothstep(0.,.08,y));c=mix(c,uTop,smoothstep(.08,.6,y));float s=max(dot(normalize(vD),uSun),0.);c+=uSunC*uGlow*(pow(s,900.)*1.4+pow(s,12.)*.22);c=mix(c,uBandC,uBand*(1.-smoothstep(0.,.05,abs(y-.02))));vec4 cl=cloudSoft(normalize(vD));c=c*(1.-cl.a)+cl.rgb*(1.+uFlash*1.2)+uFlash*.12*cl.a;gl_FragColor=vec4(c,1.);
+ fragmentShader:DOME_GLSL+NOISE_GLSL+`uniform vec3 uMoon;uniform float uMoonK;
+// the moon: a lit ball with darker seas, and a soft glow in the air around it
+vec3 moon(vec3 d,vec3 c){float m=dot(d,uMoon);if(m<.6)return c;vec3 x=normalize(cross(vec3(0.,1.,0.),uMoon)),y=cross(uMoon,x);vec2 p=vec2(dot(d,x),dot(d,y))/.0165;float r=length(p),e=fwidth(r);
+ c+=vec3(.55,.66,.86)*uMoonK*(pow(m,900.)*.3+pow(m,60.)*.11+pow(m,8.)*.035);
+ float sea=smoothstep(.42,.62,vn(p*1.7+7.3,512.)*.6+vn(p*3.9+2.1,512.)*.28+vn(p*9.+5.,512.)*.12),z=sqrt(max(0.,1.-r*r));
+ return mix(c,vec3(.93,.94,.92)*(1.-.3*sea)*(.8+.2*z),uMoonK*(1.-smoothstep(1.-e,1.+e,r)));}
+uniform float uFlash;uniform vec3 uTop,uMid,uHor,uSun,uSunC,uBandC;uniform float uGlow,uBand;varying vec3 vD;void main(){float y=vD.y;vec3 c=mix(uHor,uMid,smoothstep(0.,.08,y));c=mix(c,uTop,smoothstep(.08,.6,y));float s=max(dot(normalize(vD),uSun),0.);c+=uSunC*uGlow*(pow(s,900.)*1.4+pow(s,12.)*.22);c=mix(c,uBandC,uBand*(1.-smoothstep(0.,.05,abs(y-.02))));if(uMoonK>0.)c=moon(normalize(vD),c);vec4 cl=cloudSoft(normalize(vD));c=c*(1.-cl.a)+cl.rgb*(1.+uFlash*1.2)+uFlash*.12*cl.a;if(uMoonK>0.){float m=max(dot(normalize(vD),uMoon),0.);c+=vec3(.6,.7,.9)*uMoonK*cl.a*(pow(m,700.)*.35+pow(m,40.)*.1);}gl_FragColor=vec4(c,1.);
 #include <colorspace_fragment>
 }`}));
 sky.renderOrder=99; // painted last, only where nothing else is
@@ -390,14 +396,14 @@ function ascend(){if(world!=='under')return;const s=surfSave;
 
 /* ---------- environment: day/night and weather (test controls now; live location, time and weather later) ---------- */
 const C=h=>new THREE.Color(h);
-const NIGHT={top:'#07090e',mid:'#0d1018',hor:'#171b23',sun:'#8fa3c8',si:.35,hs:'#2a3242',hg:'#121317',hi:.45};
+const NIGHT={top:'#0b0f18',mid:'#141a26',hor:'#222a38',sun:'#a9bde0',si:2,hs:'#55637f',hg:'#1f2129',hi:.62};
 const KF=[[0,NIGHT],[5,NIGHT],
  [6.2,{top:'#5d6678',mid:'#a99a95',hor:'#d9b49a',sun:'#ffb27a',si:.9,hs:'#b8b2b0',hg:'#6d5e50',hi:.8}],
  [8,{top:'#b3bbc0',mid:'#cbcbc6',hor:'#d3cbc1',sun:'#ffe9cf',si:2.2,hs:'#eeeeec',hg:'#b8aa9c',hi:1.3}],
  [12.5,{top:'#a9b3ba',mid:'#c6c8c5',hor:'#cbc8c4',sun:'#fff4e6',si:2.6,hs:'#eef0f2',hg:'#b8aa9c',hi:1.45}],
  [16.5,{top:'#b2b8ba',mid:'#cdcac2',hor:'#d2c8bb',sun:'#ffe3c2',si:2.3,hs:'#f0eeea',hg:'#b8aa9c',hi:1.35}],
  [18.4,{top:'#8e95a6',mid:'#d4ab95',hor:'#e6a985',sun:'#ff9655',si:1.2,hs:'#c9b3a6',hg:'#6b5444',hi:.85}],
- [19.6,{top:'#1d2130',mid:'#3c3a48',hor:'#5a4a4c',sun:'#8fa3c8',si:.3,hs:'#3a3d4c',hg:'#17171b',hi:.5}],
+ [19.6,{top:'#1d2130',mid:'#3c3a48',hor:'#5a4a4c',sun:'#9db0d4',si:.7,hs:'#4c526a',hg:'#1f1f25',hi:.6}],
  [21,NIGHT],[24,NIGHT]].map(([h,k])=>[h,{top:C(k.top),mid:C(k.mid),hor:C(k.hor),sun:C(k.sun),si:k.si,hs:C(k.hs),hg:C(k.hg),hi:k.hi}]);
 const WX={
  clear:   {label:'Clear',   near:420,far:2050,tint:'#ffffff',ta:0,  sun:1,  hemi:1,   wind:1,  haze:1,  grain:1,  rain:0,wet:0,stars:1,glow:1,snow:0,storm:0,cov:.52,gloom:.45,low:.006,veil:0},
@@ -467,9 +473,9 @@ function stepEnv(dt){
  for(const key of['top','mid','hor','sun','hs','hg'])T[key].copy(a[key]).lerp(b[key],t);const si=lerp(a.si,b.si,t),hi=lerp(a.hi,b.hi,t);
  // sun and moon
  const e=Math.sin((h-6)/12*Math.PI),az=(h-6)/12*Math.PI;
- sunV.set(Math.cos(az),Math.max(e,.05)*1.1,-.35).normalize();moonV.set(-Math.cos(az)*.6,.75,.3).normalize();
+ sunV.set(Math.cos(az),Math.max(e,.05)*1.1,-.35).normalize();{const a=(h-18)/12*Math.PI;moonV.set(Math.cos(a)*.95+.22,.15+.17*Math.max(0,Math.sin(a)),-.85).normalize();} // rises as the sun sets, crosses the sky, fades at dawn
  dayK=sstep(-.05,.35,e);nightK=1-sstep(-.25,.02,e);
- sunDir.copy(moonV).lerp(sunV,sstep(-.12,.05,e)).normalize();
+ const day=e>-.17,swap=sstep(0,.1,Math.abs(e+.17));sunDir.copy(day?sunV:moonV);
  // weather tint, darkened at night
  const bright=clamp((T.hor.r+T.hor.g+T.hor.b)/2.2,.08,1);tc.copy(wTint).multiplyScalar(bright);
  T.hor.lerp(tc,wc.ta);T.mid.lerp(tc,wc.ta*.85);T.top.lerp(tc,Math.min(1,wc.ta*1.15));
@@ -479,9 +485,11 @@ function stepEnv(dt){
  for(let q=0;q<5;q++)camReg[q]=lerp(camReg[q],camRegNow[q],1-Math.exp(-dt*1.2));
  let nm=0,fm=0,hm=0;for(let q=0;q<5;q++){nm+=camReg[q]*RNEAR[q];fm+=camReg[q]*RFAR[q];hm+=camReg[q]*RHAZE[q];}
  surface.fog.color.copy(T.hor);{const dawn=sstep(-.12,.02,e)*(1-sstep(.08,.5,e));surface.fog.near=Math.floor(wc.near*nm)+clamp(wc.low+dawn*.07+nightK*.015,0,.95);}surface.fog.far=Math.min(2700,wc.far*fm);surface.background.copy(T.hor);
- const u=sky.material.uniforms;u.uHor.value.copy(T.hor);u.uMid.value.copy(T.mid);u.uTop.value.copy(T.top);u.uSun.value.copy(sunV);u.uSunC.value.copy(T.sun);u.uGlow.value=wc.glow*sstep(-.08,.1,e);u.uBand.value=clamp(wc.storm*.55+wc.rain*.25,0,.6)*lerp(.25,1,dayK);u.uBandC.value.copy(T.hor).lerp(tc.set('#E2E7EC'),.6);
- sun.color.copy(T.sun).lerp(tc.set('#A9B3C1'),wc.snow*.7*dayK);sun.intensity=si*lerp(1,wc.sun,dayK);hemi.color.copy(T.hs);hemi.groundColor.copy(T.hg);hemi.intensity=hi*wc.hemi+flash*3.2;
- if(world==='surface'){const low=dayK*(1-sstep(.1,.6,e)),lk=1.2*si/2.6*(.5+.5*wc.sun)*(1+1.3*low);CS.sun.copy(sun.color).multiplyScalar(lk);CS.amb.copy(T.mid).lerp(T.top,.5).multiplyScalar(.8-.3*low);CS.low.copy(T.mid).lerp(T.top,.45).multiplyScalar(.5-.14*low);CS.hor.copy(T.hor);CS.cov=wc.cov;CS.dark=wc.gloom;CS.veil=wc.veil;CS.shadow=.8*lerp(.35,1,dayK)*lerp(.35,1,wc.sun);
+ const u=sky.material.uniforms;u.uHor.value.copy(T.hor);u.uMid.value.copy(T.mid);u.uTop.value.copy(T.top);u.uSun.value.copy(sunV);u.uMoon.value.copy(moonV);u.uMoonK.value=(1-sstep(-.3,-.05,e))*(1-wc.veil);u.uSunC.value.copy(T.sun);u.uGlow.value=wc.glow*sstep(-.08,.1,e);u.uBand.value=clamp(wc.storm*.55+wc.rain*.25,0,.6)*lerp(.25,1,dayK);u.uBandC.value.copy(T.hor).lerp(tc.set('#E2E7EC'),.6);
+ sun.color.copy(T.sun).lerp(tc.set('#A9B3C1'),wc.snow*.7*dayK);sun.intensity=si*lerp(lerp(.15,1,wc.sun),wc.sun,dayK)*swap; // light dims to nothing for the moment it changes from sun to moon
+ hemi.color.copy(T.hs);hemi.groundColor.copy(T.hg);hemi.intensity=hi*wc.hemi+flash*3.2;
+ if(world==='surface'){const low=dayK*(1-sstep(.1,.6,e)),lk=1.2*si/2.6*(.5+.5*wc.sun)*(1+1.3*low);CS.sun.copy(sun.color).multiplyScalar(lk);CS.amb.copy(T.mid).lerp(T.top,.5).multiplyScalar(.8-.3*low);CS.low.copy(T.mid).lerp(T.top,.45).multiplyScalar(.5-.14*low);CS.hor.copy(T.hor);CS.cov=wc.cov-.13*nightK*wc.stars; // clear nights open up for the moon and stars
+  CS.dark=wc.gloom;CS.veil=wc.veil;CS.shadow=.8*lerp(.8,1,dayK)*lerp(.35,1,wc.sun);
   CS.wind.copy(WIND).multiplyScalar(7+wc.wind*4);clouds.update(dt,CS);u.uFlash.value=flash;rayK=wc.glow*sstep(-.06,.03,e)*(1-sstep(.2,.52,e));rayC.copy(T.sun);}
  stars.material.opacity=nightK*wc.stars*.9;stars.visible=stars.material.opacity>.01;stars.position.copy(camera.position);
  windMul=wc.wind;
@@ -495,7 +503,7 @@ function stepEnv(dt){
  snowD=clamp(snowD+(wc.snow>.5?SNOWMAX/120*wc.snow*(1-.6*snowD/SNOWMAX):-SNOWMAX/170*(1+2.5*wc.rain)*lerp(.35,1,dayK))*dt,0,SNOWMAX);snowCover=sstep(0,.07,snowD);
  pud=clamp(pud+(wc.rain>.3?wc.rain/80:snowD>0&&wc.snow<.5&&pud<.5?1/240:-1/170)*dt,0,1);
  wetP=Math.max(wc.wet,wetP-dt*.011);saltWet=Math.max(Math.min(1,pud*1.5),saltWet-dt*.012);GU.uWet.value=wetP*(1-snowCover*.8);GU.uSnow.value=snowCover;GU.uDepth.value=snowD;TU.uSaltWet.value=saltWet;TU.uPud.value=pud;TU.uRain.value=wc.rain;TU.uT.value=clock.elapsedTime%1000;
- renderer.toneMappingExposure=lerp(.95,1.25,nightK);
+ renderer.toneMappingExposure=lerp(.95,1.3,nightK);
  // sunlight reaching KOBLIVRA through its apertures
  const f=lerp(.12,1,dayK)*lerp(.35,1,wc.sun);for(const o of spots)o.s.intensity=o.base*f;shaftMat.uniforms.uOp.value=.09*f;
  const dk=world==='under'||(world==='surface'&&(bright<.42||camReg[4]>.55));if(dk!==darkUI){darkUI=dk;document.body.classList.toggle('dark',dk);}}

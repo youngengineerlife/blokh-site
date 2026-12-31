@@ -121,7 +121,7 @@ void cliff(vec3 p,vec3 dx,vec3 dy,vec3 w,float T,float k,out vec3 c,out vec3 nd)
   // 04 Salt Basin: level white crust with irregular polygon cracks; shallow water after rain
   vec3 cL=mix(CHALK,BONE,.6+.3*(n2-.5));float water=0.;
   if(vReg.w>.01){vec2 vr=voro(wp/5.,${PW(5)});float crack=(1.-smoothstep(.02,.07,vr.y-vr.x))*smoothstep(.3,.55,n3);cL=mix(cL,ASH*.8,crack*.6);
-   water=smoothstep(.72-uSaltWet*.55,.76-uSaltWet*.55,n1*.65+n2*.35)*(1.-smoothstep(.5,.68,mix(n4*.4+n3*.6,.56,smoothstep(120.,500.,dist)))*.7);cL=mix(cL,RAINS*.42,water*.9);}
+   water=smoothstep(.72-uSaltWet*.55,.76-uSaltWet*.55,n1*.65+n2*.35)*(1.-smoothstep(.5,.68,mix(n4*.4+n3*.6,.56,smoothstep(120.,500.,dist)))*.7)*smoothstep(.012,.003,slope)*smoothstep(.35,.7,vReg.w);cL=mix(cL,RAINS*.42,water*.9);}
   if(uTex<=0.)snK=uSnow*smoothstep(.45,.15,slope);
   // 05 Cleft: black mineral walls, light falling away with depth
   vec3 cC=mix(OBS,BASALT,.3+n3*.4)*mix(1.,.45,vCl.y);
@@ -133,14 +133,15 @@ void cliff(vec3 p,vec3 dx,vec3 dy,vec3 w,float T,float k,out vec3 c,out vec3 nd)
    col*=1.-.3*smoothstep(-1.6,0.,pd)*at;pd=smoothstep(0.,.35+fwidth(pd)*1.5,pd)*at*(.75+.25*clamp(pd*.5,0.,1.));col=mix(col,col*.42+RAINS*.03,pd);}
   col=mix(col,FROST*dN,snK*(.9+.1*n3));
   diffuseColor.rgb*=col*vCl.z;float reflK=max(water*vReg.w,pd)*(1.-snK);wetK*=1.-snK;`)
-  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(.96,.5,wetK),.03,reflK);')
+  .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(.96,.5,wetK),.03,smoothstep(0.,.03,reflK));')
   .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
   {if(uTex>0.)normal=normalize((viewMatrix*vec4(normalize(wn+nd*(1.-reflK)),0.)).xyz);
-   if(dist<140.){float hb=vn(wp/3.2,${PW(3.2)})*.55+vn(wp/1.,${PW(1)})*.3+vn(wp/.32,${PW(.32)})*.15*(1.-uTex);
-   vec3 dpx=dFdx(-vViewPosition),dpy=dFdy(-vViewPosition);float dhx=dFdx(hb),dhy=dFdy(hb);
+   float hb=0.;if(dist<170.)hb=vn(wp/3.2,${PW(3.2)})*.55+vn(wp/1.,${PW(1)})*.3+vn(wp/.32,${PW(.32)})*.15*(1.-uTex);
+   vec3 dpx=dFdx(-vViewPosition),dpy=dFdy(-vViewPosition);float dhx=dFdx(hb),dhy=dFdy(hb); // never inside the condition above: slopes are undefined along its edge, which draws a ring
+  
    vec3 r1=cross(dpy,normal),r2=cross(normal,dpx);float det=dot(dpx,r1);
-   float bs=uBump*(1.-.45*uTex)*(1.-smoothstep(25.,140.,dist))*(1.-vReg.w*.85)*(1.+vReg.z*.8);normal=normalize(abs(det)*normal-sign(det)*(dhx*r1+dhy*r2)*bs*(1.-.8*snK));}
-   if(snK>0.&&uDepth>0.){float d0=drift(wp);vec2 dg=vec2(drift(wp+vec2(.6,0.))-d0,drift(wp+vec2(0.,.6))-d0)/.6;normal=normalize(normal-(viewMatrix*vec4(dg.x,0.,dg.y,0.)).xyz*uDepth*5.*snK);}}
+   float bs=uBump*(1.-.45*uTex)*(1.-smoothstep(25.,130.,dist))*(1.-vReg.w*.85)*(1.+vReg.z*.8);normal=normalize(abs(det)*normal-sign(det)*(dhx*r1+dhy*r2)*bs*(1.-.8*snK));
+   if(snK>0.&&uDepth>0.){float d0=drift(wp);vec2 dg=vec2(drift(wp+vec2(.6,0.))-d0,drift(wp+vec2(0.,.6))-d0)/.6;normal=normalize(normal-(viewMatrix*vec4(dg.x,0.,dg.y,0.)).xyz*uDepth*3.*snK);}}
   vec2 rip=vec2(0.);if(reflK>.01){rip=(vec2(vn(wp*2.1+uT*.7,4096.),vn(wp*2.3-uT*.6,4096.))-.5)*.022*(1.-smoothstep(20.,90.,dist));if(uRain>.05)rip+=rings(wp)*.16*min(uRain,1.)*(1.-smoothstep(12.,45.,dist));
    normal=normalize(mix(normal,(viewMatrix*vec4(normalize(vec3(rip.x,1.,rip.y)),0.)).xyz,smoothstep(.1,.6,reflK)));}`)
   .replace('#include <lights_fragment_maps>','#include <lights_fragment_maps>\niblIrradiance*=0.;if(uRefK>0.&&reflK>.01){vec4 rq=uRefM*vec4(vWP.x,uRefY,vWP.z,1.);vec2 ru=rq.xy/rq.w+rip*.35;radiance=mix(radiance,texture2D(uRef,clamp(ru,.002,.998)).rgb,uRefK*(1.-smoothstep(1.,3.,abs(vWP.y-uRefY))));}radiance*=max(reflK*1.35,wetK*.3);');};

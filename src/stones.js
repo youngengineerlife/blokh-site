@@ -16,6 +16,7 @@ export function stoneGeo(seed,detail){const cuts=[];for(let i=0;i<15;i++){const 
 export function stoneMaterial(){const m=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.95});
  m.onBeforeCompile=sh=>{for(const k of['tA','tN','uLay'])sh.uniforms[k]=TU[k];
   sh.vertexShader='varying vec3 vSP,vSN;varying mat3 vSM;varying float vSS;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   transformed*=1.-smoothstep(82.,112.,distance(instanceMatrix[3].xz,cameraPosition.xz)); // the outermost ones shrink to nothing
    vSS=length(vec3(instanceMatrix[0]));vSP=position*vSS+vec3(instanceMatrix[3].x*.37,0.,instanceMatrix[3].z*.41);vSN=normal;vSM=mat3(viewMatrix)*mat3(instanceMatrix)/vSS;`);
   sh.fragmentShader=`precision highp sampler2DArray;uniform sampler2DArray tA,tN;uniform float uLay[5];varying vec3 vSP,vSN;varying mat3 vSM;varying float vSS;vec3 stN;
 `+sh.fragmentShader.replace('#include <map_fragment>',`
