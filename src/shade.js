@@ -1,7 +1,7 @@
 // Shadows and corner shading.
 import * as THREE from 'three';
 import {W} from './terrain.js';
-import {DOME,DOME_GLSL} from './clouds.js';
+import {DOME,DOME_GLSL,CU} from './clouds.js';
 
 /* Two sun shadows, one sharp around the visitor and one wide for the land beyond. The second light carries no light of
    its own: it only supplies the wide shadow, and every material blends from the first to the second near its edge. */
@@ -9,6 +9,10 @@ import {DOME,DOME_GLSL} from './clouds.js';
  THREE.ShaderChunk.lights_fragment_begin=c.slice(0,a)+`	#if NUM_DIR_LIGHTS == 2 && defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2
 	directionalLight=directionalLights[0];getDirectionalLightInfo(directionalLight,directLight);
 	if(receiveShadow){vec3 sc=vDirectionalShadowCoord[0].xyz/vDirectionalShadowCoord[0].w;float m=max(abs(sc.x-.5),abs(sc.y-.5))*2.,k=smoothstep(.78,.96,m),s=0.;
+		
+	#ifdef CLOUDS
+		if(k<1.&&uSoft.x>.5)s+=(1.-k)*sunSoft(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,directionalLightShadows[0].shadowBias,vDirectionalShadowCoord[0].xyz/vDirectionalShadowCoord[0].w);else
+	#endif
 		if(k<1.)s+=(1.-k)*getShadow(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,directionalLightShadows[0].shadowBias,directionalLightShadows[0].shadowRadius,vDirectionalShadowCoord[0]);
 		if(k>0.){vec3 wc=vDirectionalShadowCoord[1].xyz/vDirectionalShadowCoord[1].w;float e=smoothstep(.7,.98,max(abs(wc.x-.5),abs(wc.y-.5))*2.);s+=k*mix(getShadow(directionalShadowMap[1],directionalLightShadows[1].shadowMapSize,directionalLightShadows[1].shadowBias,directionalLightShadows[1].shadowRadius,vDirectionalShadowCoord[1]),1.,e);}
 		directLight.color*=s;}
@@ -22,11 +26,21 @@ import {DOME,DOME_GLSL} from './clouds.js';
 /* Clouds passing in front of the sun (clouds.js draws the picture, one tile of which covers the whole world). */
 THREE.ShaderChunk.lights_pars_begin+=`
 #ifdef CLOUDS
-uniform sampler2D uCM;uniform vec3 uCO;uniform vec2 uCS;
+uniform sampler2D uCM;uniform vec3 uCO;uniform vec2 uCS,uSoft;
 float cloudShade(vec3 v){vec3 w=cameraPosition+v*mat3(viewMatrix);return mix(1.,texture2D(uCM,(w.xz-uCS*w.y)/${W.toFixed(1)}-uCO.xy).r,uCO.z);}
 #endif
 `;
 
+THREE.ShaderChunk.shadowmap_pars_fragment+=`
+#if defined(USE_SHADOWMAP)&&defined(CLOUDS)
+// sun shadows as they really are: sharp where an object touches the ground, softer the further the shadow falls.
+// uSoft.y: how much a shadow widens per unit of depth. Open ground costs only the eight first looks
+float sunSoft(sampler2D m,vec2 size,float bias,vec3 p){if(p.z>1.)return 1.;float px=1./size.x,R=min(uSoft.y*.028,.012),n=0.,b=0.,z=p.z+bias-R*.03/uSoft.y;
+ for(int i=0;i<8;i++){float a=float(i)*2.39996,r=sqrt((float(i)+.5)/8.)*R;float d=unpackRGBAToDepth(texture2D(m,p.xy+vec2(cos(a),sin(a))*r));if(d<z){n+=1.;b+=d;}}
+ if(n<.5)return texture2DCompare(m,p.xy,p.z+bias);
+ float w=clamp((p.z-b/n)*uSoft.y,px*1.3,R),s=0.;z=p.z+bias-(w-px)*.03/uSoft.y;for(int i=0;i<22;i++){float a=float(i)*2.39996,r=sqrt((float(i)+.5)/22.)*w;s+=texture2DCompare(m,p.xy+vec2(cos(a),sin(a))*r,z);}return s/22.;}
+#endif
+`;
 // a passing cloud also takes a little of the sky's light away
 THREE.ShaderChunk.lights_fragment_maps='#if defined(CLOUDS)&&defined(RE_IndirectDiffuse)\n	irradiance*=mix(1.,cloudShade(geometryPosition),.36);\n#endif\n'+THREE.ShaderChunk.lights_fragment_maps;
 
@@ -40,12 +54,12 @@ THREE.ShaderChunk.lights_fragment_maps='#if defined(CLOUDS)&&defined(RE_Indirect
 
 export function sunShadows(scene,sun,small){const far=new THREE.DirectionalLight('#000',0);
  for(const l of[sun,far]){l.castShadow=true;l.shadow.mapSize.setScalar(1024);l.shadow.camera.near=1;scene.add(l,l.target);}
- far.shadow.autoUpdate=false;const x=new THREE.Vector3(),y=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),last=new THREE.Vector3(1e9,0,0),lastDir=new THREE.Vector3(),p=new THREE.Vector3();let age=9;
+ far.shadow.autoUpdate=sun.shadow.autoUpdate=false;const nAt=new THREE.Vector3(1e9,0,0),nDir=new THREE.Vector3();let nExt=0,nAge=9;const x=new THREE.Vector3(),y=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),last=new THREE.Vector3(1e9,0,0),lastDir=new THREE.Vector3(),p=new THREE.Vector3();let age=9;
  // move in whole shadow pixels, otherwise edges crawl while the camera moves
  const put=(l,at,ext,dir)=>{const c=l.shadow.camera,px=ext*2/l.shadow.mapSize.x;if(c.right!==ext){c.left=c.bottom=-ext;c.right=c.top=ext;c.far=900;c.updateProjectionMatrix();l.shadow.normalBias=Math.min(.9,px*1.6);l.shadow.bias=-.00012-px*.0004;}
   x.crossVectors(up,dir).normalize();y.crossVectors(dir,x);const u=Math.round(at.dot(x)/px)*px,v=Math.round(at.dot(y)/px)*px;p.copy(x).multiplyScalar(u).addScaledVector(y,v).addScaledVector(dir,at.dot(dir));l.target.position.copy(p);l.position.copy(p).addScaledVector(dir,420);};
- const size=(l,n)=>{if(l.shadow.mapSize.x===n)return;l.shadow.mapSize.setScalar(n);if(l.shadow.map){l.shadow.map.dispose();l.shadow.map=null;}l.shadow.camera.right=0;age=9;};
- return{size(n,w){size(sun,n);size(far,w);},place(near,ext,wide,dir,dt){put(sun,near,ext,dir);age+=dt;if(age>1.5||last.distanceTo(wide)>14||lastDir.distanceTo(dir)>.004){age=0;last.copy(wide);lastDir.copy(dir);put(far,wide,small?260:420,dir);far.shadow.needsUpdate=true;}}};}
+ const size=(l,n)=>{if(l.shadow.mapSize.x===n)return;l.shadow.mapSize.setScalar(n);if(l.shadow.map){l.shadow.map.dispose();l.shadow.map=null;}l.shadow.camera.right=0;age=nAge=9;};
+ return{size(n,w){size(sun,n);size(far,w);},renew(){nAge=9;},soft(on){CU.uSoft.value.x=on;},place(near,ext,wide,dir,dt){nAge+=dt;if(nAge>1||ext!==nExt||nAt.distanceTo(near)>ext*.05||nDir.distanceTo(dir)>.0012){nAge=0;nExt=ext;nAt.copy(near);nDir.copy(dir);put(sun,near,ext,dir);sun.shadow.needsUpdate=true;CU.uSoft.value.y=900*.03/(2*ext);}age+=dt;if(age>1.5||last.distanceTo(wide)>14||lastDir.distanceTo(dir)>.004){age=0;last.copy(wide);lastDir.copy(dir);put(far,wide,small?260:420,dir);far.shadow.needsUpdate=true;}}};}
 
 /* Corner shading: a quick half-size depth picture of the scene tells how enclosed each point is; the result darkens the
    finished frame. Drawn over the canvas, so colours elsewhere stay exactly as they were. */

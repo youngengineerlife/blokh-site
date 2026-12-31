@@ -41,8 +41,8 @@ ${FIELD}
 void main(){vec3 s=sunD/max(sunD.y,.16);vec3 p=vec3(v.x*${W.toFixed(1)},0.,v.y*${W.toFixed(1)})+s*B;float o=0.;for(int i=0;i<9;i++)o+=dens(p+s*TH*(float(i)+.5)/9.,false)*TH/9.;gl_FragColor=vec4(exp(-o*.035),0.,0.,1.);}`;
 
 /* Put on every material that receives sunlight; shade.js applies it to the sun only. */
-export const CU={uCM:{value:null},uCO:{value:new THREE.Vector3()},uCS:{value:new THREE.Vector2()}};
-export function lit(mat){if(mat.isMeshBasicMaterial||mat.userData.lit)return mat;mat.userData.lit=true;const old=mat.onBeforeCompile,key=old.toString();mat.defines={...mat.defines,CLOUDS:''};
+export const CU={uCM:{value:null},uCO:{value:new THREE.Vector3()},uCS:{value:new THREE.Vector2()},uSoft:{value:new THREE.Vector2()}};
+export function lit(mat){if(mat.isMeshBasicMaterial||mat.userData.lit)return mat;mat.userData.lit=true;const old=mat.onBeforeCompile,key=mat.customProgramCacheKey();mat.defines={...mat.defines,CLOUDS:''};
  mat.onBeforeCompile=function(sh,r){old.call(this,sh,r);Object.assign(sh.uniforms,CU);};mat.customProgramCacheKey=()=>'lit'+key;mat.needsUpdate=true;return mat;}
 
 // for the sky, the stars and the light rays: the cloud picture in a given direction

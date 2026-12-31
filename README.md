@@ -110,6 +110,15 @@ blokh-site/
 - `src/shade.js`: the sharp and wide sun shadows, and the corner shading.
 - `src/land.js`: builds the drawn land in a background worker, out to 2.8 km. `src/quality.js`: the quality levels.
 
+## Snow, rain and stones
+
+- Snow piles up while it falls and stops at `SNOWMAX` (0.55 m, `src/main.js`); it melts into puddles. Rain fills hollows in about
+  80 seconds and they dry again. The Environment panel shows the current depth. `src/cover.js` decides what stays dry: it looks at
+  the scene from straight above, so nothing lands under a roof.
+- `src/mirror.js`: reflections in water (High and Max). `src/stones.js`: boulders. Grass thickness per level: `GRASS` in `src/main.js`.
+- Scans come in 512, 1024 and 2048 px (`src/scan.js` unpacks them). 2048 is used on Max only. From 1024 up they carry height,
+  which gives cracks real depth close by.
+
 ## How the sky is made
 
 `src/clouds.js` traces a real 3D cloud layer (620 to 1080 m up) into one round picture of the whole sky, a slice per frame,
