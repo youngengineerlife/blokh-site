@@ -5,6 +5,8 @@ export function settings(level,phone){const pick=a=>a[level];return{
  corners:pick(phone?[0,0,0,1]:[0,0,1,1]),            // corner shading
  near:pick(phone?[1024,1024,2048,2048]:[1024,2048,2048,4096]),wide:pick([1024,1024,2048,2048]), // shadow maps
  land:pick(phone?[0,0,1,1]:[0,1,1,1]),               // hills cast shadows
+ clouds:pick(phone?[{size:576,parts:16,steps:24,light:2},{size:896,parts:24,steps:36,light:3},{size:1152,parts:28,steps:44,light:4},{size:1408,parts:32,steps:52,light:4}]
+  :[{size:512,parts:16,steps:24,light:2},{size:896,parts:20,steps:40,light:3},{size:1408,parts:24,steps:52,light:4},{size:2048,parts:32,steps:72,light:5}]),
  tex:pick([512,512,1024,1024]),aniso:pick([2,4,8,16]),rich:pick(phone?[0,0,1,1]:[0,1,1,1])};} // ground scans
 
 /* Auto. Every two seconds it looks at the typical frame, so a single hiccup while something loads does not count.

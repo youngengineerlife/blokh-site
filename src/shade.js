@@ -1,5 +1,7 @@
 // Shadows and corner shading.
 import * as THREE from 'three';
+import {W} from './terrain.js';
+import {DOME,DOME_GLSL} from './clouds.js';
 
 /* Two sun shadows, one sharp around the visitor and one wide for the land beyond. The second light carries no light of
    its own: it only supplies the wide shadow, and every material blends from the first to the second near its edge. */
@@ -10,9 +12,31 @@ import * as THREE from 'three';
 		if(k<1.)s+=(1.-k)*getShadow(directionalShadowMap[0],directionalLightShadows[0].shadowMapSize,directionalLightShadows[0].shadowBias,directionalLightShadows[0].shadowRadius,vDirectionalShadowCoord[0]);
 		if(k>0.){vec3 wc=vDirectionalShadowCoord[1].xyz/vDirectionalShadowCoord[1].w;float e=smoothstep(.7,.98,max(abs(wc.x-.5),abs(wc.y-.5))*2.);s+=k*mix(getShadow(directionalShadowMap[1],directionalLightShadows[1].shadowMapSize,directionalLightShadows[1].shadowBias,directionalLightShadows[1].shadowRadius,vDirectionalShadowCoord[1]),1.,e);}
 		directLight.color*=s;}
+	#ifdef CLOUDS
+	directLight.color*=cloudShade(geometryPosition);
+	#endif
 	RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
 	#else
 `+c.slice(a,b)+'\n	#endif'+c.slice(b);}
+
+/* Clouds passing in front of the sun (clouds.js draws the picture, one tile of which covers the whole world). */
+THREE.ShaderChunk.lights_pars_begin+=`
+#ifdef CLOUDS
+uniform sampler2D uCM;uniform vec3 uCO;uniform vec2 uCS;
+float cloudShade(vec3 v){vec3 w=cameraPosition+v*mat3(viewMatrix);return mix(1.,texture2D(uCM,(w.xz-uCS*w.y)/${W.toFixed(1)}-uCO.xy).r,uCO.z);}
+#endif
+`;
+
+// a passing cloud also takes a little of the sky's light away
+THREE.ShaderChunk.lights_fragment_maps='#if defined(CLOUDS)&&defined(RE_IndirectDiffuse)\n	irradiance*=mix(1.,cloudShade(geometryPosition),.36);\n#endif\n'+THREE.ShaderChunk.lights_fragment_maps;
+
+/* Haze that lies low and collects in valleys, on top of the distance mist. three.js gives fog only a near and a far
+   distance, so the thickness of the low haze travels in the decimals of "near": 420.03 means near 420 m, thickness .03. */
+{const C=THREE.ShaderChunk;C.fog_pars_vertex=C.fog_pars_vertex.replace('varying float vFogDepth;','varying float vFogDepth;varying float vFogY;');
+ C.fog_vertex=C.fog_vertex.replace('vFogDepth = - mvPosition.z;','vFogDepth=-mvPosition.z;vFogY=dot(viewMatrix[1].xyz,mvPosition.xyz)+cameraPosition.y;');
+ C.fog_pars_fragment=C.fog_pars_fragment.replace('varying float vFogDepth;','varying float vFogDepth;varying float vFogY;');
+ C.fog_fragment=C.fog_fragment.replace('float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );',`float hzK=fract(fogNear),hzC=max(cameraPosition.y,-12.),hzD=(max(vFogY,-12.)-hzC)/15.,hzF=abs(hzD)<.01?1.:(1.-exp(-hzD))/hzD;
+		float fogFactor=1.-(1.-smoothstep(floor(fogNear),fogFar,vFogDepth))*exp(-hzK*.01*vFogDepth*exp(-hzC/15.)*hzF);`);}
 
 export function sunShadows(scene,sun,small){const far=new THREE.DirectionalLight('#000',0);
  for(const l of[sun,far]){l.castShadow=true;l.shadow.mapSize.setScalar(1024);l.shadow.camera.near=1;scene.add(l,l.target);}
@@ -41,6 +65,15 @@ export function cornerShading(renderer){
  const blur=mk(`void main(){float c=-at(v).z,s=0.,w=0.;for(int i=-3;i<=3;i++){vec2 u=v+dir*float(i)*px;float z=-at(u).z,k=exp(-float(i*i)*.16)*max(0.,1.-abs(z-c)/(c*.03+.05));s+=texture2D(tA,u).x*k;w+=k;}gl_FragColor=vec4(vec3(s/max(w,1e-4)),1.);}`,{tA:{value:null},dir:{value:new THREE.Vector2()}});
  const lay=mk(`void main(){float o=texture2D(tA,v).x,d=-at(v).z;gl_FragColor=vec4(vec3(mix(1.,pow(o,1.35),amt*(1.-smoothstep(fade.x,fade.y,d)))),1.);}`,{tA:{value:null},amt:{value:.6}});
  Object.assign(lay,{transparent:true,blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.DstColorFactor,blendDst:THREE.ZeroFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
+ /* light rays: brightness of the open sky near the sun, smeared away from it. Hills, buildings and clouds cut it into beams */
+ const RU={sunP:{value:new THREE.Vector3()},sunW:{value:new THREE.Vector3()},Cw:{value:new THREE.Matrix4()},asp:{value:1},...DOME};
+ const beam=mk(DOME_GLSL+`uniform vec3 sunP,sunW;uniform mat4 Cw;uniform float asp;
+  void main(){float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),s=0.,w=1.,n=0.;vec2 st=(sunP.xy-v)/30.;for(int i=0;i<30;i++){vec2 u=v+st*(float(i)+j);n+=w;
+   if(u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.&&textureLod(tD,u,0.).x>=1.){vec4 p=Pi*vec4(u*2.-1.,1.,1.);vec3 d=normalize((Cw*vec4(p.xyz/p.w,0.)).xyz);float g=max(dot(d,sunW),0.);s+=w*(pow(g,14.)*.55+pow(g,90.)*.9)*(1.-cloudAt(d).a*.92);}w*=.975;}
+   vec2 q=(v-sunP.xy)*vec2(asp,1.);gl_FragColor=vec4(vec3(clamp(s/n,0.,1.)*exp(-dot(q,q)*.9)),1.);}`,RU);
+ const add=mk('uniform vec3 col;void main(){gl_FragColor=vec4(col*texture2D(tA,v).x,1.);}',{tA:{value:null},col:{value:new THREE.Color()}});
+ Object.assign(add,{transparent:true,blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcColorFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
+ const smooth=()=>{blur.uniforms.tA.value=A.texture;blur.uniforms.dir.value.set(1,0);draw(blur,B);blur.uniforms.tA.value=B.texture;blur.uniforms.dir.value.set(0,1);draw(blur,A);};
  const size=new THREE.Vector2(),draw=(m,to)=>{quad.material=m;renderer.setRenderTarget(to);renderer.render(stage,cam);};
  return{
   // before the main picture
@@ -48,6 +81,9 @@ export function cornerShading(renderer){
    const bg=scene.background,sh=renderer.shadowMap.autoUpdate;scene.background=null;scene.overrideMaterial=flat;renderer.shadowMap.autoUpdate=false;camera.layers.disable(1);
    renderer.setRenderTarget(D);renderer.clear();renderer.render(scene,camera);camera.layers.enable(1);scene.background=bg;scene.overrideMaterial=null;renderer.shadowMap.autoUpdate=sh;
    U.P.value.copy(camera.projectionMatrix);U.Pi.value.copy(camera.projectionMatrixInverse);U.fade.value.set(fog.near*.6,Math.min(fog.far*.55,320));
-   draw(calc,A);blur.uniforms.tA.value=A.texture;blur.uniforms.dir.value.set(1,0);draw(blur,B);blur.uniforms.tA.value=B.texture;blur.uniforms.dir.value.set(0,1);draw(blur,A);renderer.setRenderTarget(null);},
+   draw(calc,A);smooth();renderer.setRenderTarget(null);},
   // after it
-  apply(){const k=renderer.autoClear;renderer.autoClear=false;lay.uniforms.tA.value=A.texture;draw(lay,null);renderer.autoClear=k;}};}
+  apply(){const k=renderer.autoClear;renderer.autoClear=false;lay.uniforms.tA.value=A.texture;draw(lay,null);renderer.autoClear=k;},
+  // afterwards, when the sun is low and in or near the picture
+  rays(camera,sun,color,power){const p=RU.sunP.value.copy(sun).multiplyScalar(1000).add(camera.position).project(camera);if(p.z>1||Math.abs(p.x)>1.7||Math.abs(p.y)>1.7)return;const f=1-THREE.MathUtils.smoothstep(Math.max(Math.abs(p.x),Math.abs(p.y)),1,1.7);
+   p.x=p.x*.5+.5;p.y=p.y*.5+.5;RU.sunW.value.copy(sun);RU.Cw.value.copy(camera.matrixWorld);RU.asp.value=camera.aspect;const k=renderer.autoClear;renderer.autoClear=false;draw(beam,A);smooth();add.uniforms.tA.value=A.texture;add.uniforms.col.value.copy(color).multiplyScalar(power*f);draw(add,null);renderer.autoClear=k;}};}

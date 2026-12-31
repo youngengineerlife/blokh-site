@@ -100,7 +100,7 @@ void cliff(vec3 p,vec3 dx,vec3 dy,vec3 w,float T,float k,out vec3 c,out vec3 nd)
   // 04 Salt Basin: level white crust with irregular polygon cracks; shallow water after rain
   vec3 cL=mix(CHALK,BONE,.6+.3*(n2-.5));float water=0.;
   if(vReg.w>.01){vec2 vr=voro(wp/5.,${PW(5)});float crack=(1.-smoothstep(.02,.07,vr.y-vr.x))*smoothstep(.3,.55,n3);cL=mix(cL,ASH*.8,crack*.6);
-   water=smoothstep(.72-uSaltWet*.55,.76-uSaltWet*.55,n1*.65+n2*.35)*(1.-smoothstep(.5,.68,n4*.4+n3*.6)*.7);cL=mix(cL,RAINS*.42,water*.9);}
+   water=smoothstep(.72-uSaltWet*.55,.76-uSaltWet*.55,n1*.65+n2*.35)*(1.-smoothstep(.5,.68,mix(n4*.4+n3*.6,.56,smoothstep(120.,500.,dist)))*.7);cL=mix(cL,RAINS*.42,water*.9);}
   // 05 Cleft: black mineral walls, light falling away with depth
   vec3 cC=mix(OBS,BASALT,.3+n3*.4)*mix(1.,.45,vCl.y);
   vec3 col=cF*dF*vReg.x+cS*dS*vReg.y+mix(cM*dM,FROST*dN,pocket)*vReg.z+cL*mix(dL,vec3(1.),water)*vReg.w+cC*dM*vCl.x;

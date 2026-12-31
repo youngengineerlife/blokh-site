@@ -110,6 +110,14 @@ blokh-site/
 - `src/shade.js`: the sharp and wide sun shadows, and the corner shading.
 - `src/land.js`: builds the drawn land in a background worker, out to 2.8 km. `src/quality.js`: the quality levels.
 
+## How the sky is made
+
+`src/clouds.js` traces a real 3D cloud layer (620 to 1080 m up) into one round picture of the whole sky, a slice per frame,
+and fades each finished picture over the last. It needs no downloads. A second small picture is the shadow the clouds throw
+on the land; `lit(material)` makes a material receive it. `src/shade.js` holds the low valley haze and the light rays
+(High and Max only). For each weather in `WX` (`src/main.js`): `cov` is cloud cover, `gloom` how dark the undersides are,
+`low` how thick the valley haze is, `veil` how much the air hides the clouds. Cloud sharpness per level is in `src/quality.js`.
+
 ## What loads when
 
 - **Ground scans** are fetched only when ground that uses them is within 600 m. The 512 px version comes first (0.6 MB for
