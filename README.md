@@ -108,8 +108,16 @@ blokh-site/
 - `src/ground.js`: the surface. Scanned rock, soil and snow (`public/textures/`), tinted to the palette and mixed with noise.
   In the maps a value of 0.5 means "exactly the palette colour", so colours are changed in the code, not in the images.
 - `src/shade.js`: the sharp and wide sun shadows, and the corner shading.
-- Computers load the 1024 px maps (2.8 MB), phones the 512 px ones (0.6 MB) without corner shading.
-- If the frame rate drops, corner shading switches off first, then the resolution goes down.
+- `src/land.js`: builds the drawn land in a background worker, out to 2.8 km. `src/quality.js`: the quality levels.
+
+## What loads when
+
+- **Ground scans** are fetched only when ground that uses them is within 600 m. The 512 px version comes first (0.6 MB for
+  all five), the 1024 px version (2.8 MB) follows on High and Max. Visitors with data saver on stay on the small ones.
+- **Models** within 600 m load whichever way the visitor looks. Further ones load once they are in view.
+- **Land, stones and grass** outside the view are not drawn.
+- **Quality** (Low, Medium, High, Max) adjusts itself every few seconds to how smoothly the site runs. It can be set by hand
+  under Environment, which also shows the frame rate. The choice is remembered on that device.
 
 The scans are CC0, free for commercial use, no credit required: `sandstone_cracks`, `forrest_ground_03`, `mossy_rock` and
 `aerial_grass_rock` from Poly Haven, `Snow003` from ambientCG.

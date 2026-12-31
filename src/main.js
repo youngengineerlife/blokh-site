@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import {W,TAU,START,wrap,clamp,lerp,sstep,NP,REGIONS,regionW,sample,SMP,flats,setFlats,padFor,footprint,flatten,H} from './terrain.js';
 import {fetchModel,setSide} from './models.js';
-import {NOISE_GLSL,PW,TU,groundMaterial,loadGround} from './ground.js';
+import {NOISE_GLSL,PW,TU,groundMaterial,groundLoader} from './ground.js';
+import {makeLand,layout,onGrid,hash3,SNAP,TILES} from './land.js';
+import {LEVELS,settings,autoQuality} from './quality.js';
 import {sunShadows,cornerShading} from './shade.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,10 +29,10 @@ const canvas=$('#c');
 let renderer;
 try{renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});}
 catch(e){$('#load').textContent='This environment needs WebGL, which this browser could not start.';throw e;}
-const PR_MAX=Math.min(devicePixelRatio,touch?1.5:1.75);let pr=PR_MAX;renderer.setPixelRatio(pr);
+let pr=1;renderer.setPixelRatio(pr);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
-const camera=new THREE.PerspectiveCamera(50,1,.4,2600);camera.layers.enable(1); // layer 1: sky, air, weather and grass, which take no part in corner shading
+const camera=new THREE.PerspectiveCamera(50,1,.4,4500);camera.layers.enable(1); // layer 1: sky, air, weather and grass, which take no part in corner shading
 const air=o=>{o.layers.set(1);return o;};
 
 /* ---------- textures ---------- */
@@ -53,7 +55,7 @@ const dustTex=tex(256,(u,v)=>{const b=.5*Math.sin(TAU*(3*u+v))+.5*Math.sin(TAU*(
 
 /* ---------- materials ---------- */
 // soft relief for the ground: smooth, tileable bumps (no ripples), used as a normal map
-const sandMat=groundMaterial(touch);
+const sandMat=groundMaterial();
 // concrete projected in world space, so formwork keeps true scale on every face (no stretching)
 function triplanar(mat,S=5){mat.onBeforeCompile=sh=>{sh.fragmentShader=NOISE_GLSL+sh.fragmentShader;
  sh.vertexShader='varying vec3 vTP,vTN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTP=(modelMatrix*vec4(transformed,1.)).xyz;vTN=normalize(mat3(modelMatrix)*objectNormal);');
@@ -97,7 +99,7 @@ function updateEnvMap(dt){envT+=dt;if(envT<2)return;envT=0;const rt=pmrem.fromSc
 const hemi=new THREE.HemisphereLight('#f6f4ef','#cdc3b1',1.45);surface.add(hemi);
 const sun=new THREE.DirectionalLight('#fff4e6',2.6);
 const sunDir=new THREE.Vector3(-.7,.46,-.3).normalize();
-const placeSun=sunShadows(surface,sun,touch);
+const sunShadow=sunShadows(surface,sun,touch);
 
 /* ---------- slow dusty wind: soft haze drifting low over the sand, plus fine grains ---------- */
 const WIND=new THREE.Vector3(1,0,.35).normalize();
@@ -117,7 +119,7 @@ function windLayer(n,s0,s1,a0,a1,R,y0,y1,speed,soft,bob,fadeIn,col){
  winds.push({p,pos,hy,ph,n,R,speed,bob});}
 windLayer(170,16,46,.022,.055,190,.5,5,1.3,2.2,.5,22,'#efe9df');   // low drifting haze
 windLayer(1400,.025,.06,.25,.55,70,.1,3,3,1.4,.35,1.5,'#efe8dc'); // fine grains
-windLayer(130,40,95,.022,.055,230,12,70,2.2,2.6,3,40,'#d9dad9');  // fog moving between elevations (Mountains, Cleft)
+windLayer(130,45,110,.016,.04,420,10,60,2.2,2.6,3,120,'#d9dad9');  // fog moving between elevations (Mountains, Cleft)
 function stepWind(dt,t){const cx=camera.position.x,cz=camera.position.z;
  for(const w of winds){const R2=2*w.R,a=w.pos;
   for(let i=0;i<w.n;i++){let x=a[i*3]+WIND.x*w.speed*windMul*dt,z=a[i*3+2]+WIND.z*w.speed*windMul*dt;
@@ -148,85 +150,87 @@ const models=scene.models.map((p,i)=>{const[sw,sh,sd]=p.size.map(v=>v*p.scale),r
  const ao=new THREE.Mesh(aoGeo,aoMat);ao.scale.set(sw*1.25+sh*.15,1,sd*1.25+sh*.15);ao.position.y=.04;ao.renderOrder=1;ao.visible=false;g.add(air(ao));
  const own=p.look==='ceramic'?0:1; // 0 = pale ceramic in the landscape, 1 = its own materials
  const it={...p,id:'m:'+p.id,spec:(p.spec||[]).length?p.spec:null,site,g,hit,ao,world:'surface',base0:0,center:new THREE.Vector3(0,sh/2,0),radius:Math.hypot(sw,sh,sd)/2,top:sh,own,revealT:own,revealTo:own};
- hit.userData.item=it;surfPick.push(hit);items[it.id]=it;if(sh>4)colliders.push({site,r:r*.9,h:sh,it});return it;});
+ hit.userData.item=it;surfPick.push(hit);items[it.id]=it;if(sh>4)colliders.push({site,r:r*1.02,h:sh,it});return it;});
 const drapeable=()=>models.filter(it=>it.type==='product'&&it.model);
-async function loadModels(){const far=a=>Math.hypot(wrap(a.x-ctl.x),wrap(a.z-ctl.z)),q=[...models].sort((a,b)=>far(a)-far(b));
- const run=async()=>{let it;while((it=q.shift()))try{const m=await fetchModel(new URL('models/'+encodeURIComponent(it.file),document.baseURI));
-   setSide(m,it.side||0);m.root.scale.setScalar(it.scale);m.uCer.value=1-it.revealT;if(sandMat.envMap)m.setEnv(sandMat.envMap);it.g.add(m.root);it.model=m;it.ao.visible=true;}
-  catch(e){console.warn('Model could not be loaded:',it.file,e);drop(it);}};
- await Promise.all([run(),run()]);}
+/* Models are fetched when they matter: within 600 m whichever way the visitor looks, so turning around never shows an empty
+   place, and further away only once they are actually in view. The nearest goes first, two at a time. */
+let fetching=0,modelT=9;
+function wantModels(dt){modelT+=dt;if(modelT<.4||fetching>1)return;modelT=0;let best=null,bd=1e9;
+ for(const it of models){if(it.model||it.failed||it.busy)continue;const d=it.asked?0:it.site.position.distanceTo(camera.position);if(d>=bd||(d>600&&(d>surface.fog.far||!inView(it.site.position,it.radius,it.top/2))))continue;best=it;bd=d;}
+ if(best){loadModel(best);modelT=9;}}
+async function loadModel(it){it.busy=true;fetching++;try{const m=await fetchModel(new URL('models/'+encodeURIComponent(it.file),document.baseURI));
+   setSide(m,it.side||0);m.root.scale.setScalar(it.scale);m.uCer.value=1-it.revealT;m.uShow.value=0;if(sandMat.envMap)m.setEnv(sandMat.envMap);it.g.add(m.root);
+   // the land repeats, and with this much view the same building can be in sight in two directions: a stand-in shows the further one
+   const twin=it.twin=new THREE.Group();twin.rotation.y=it.rot;twin.add(m.root.clone());twin.visible=false;surface.add(twin);it.model=m;it.ao.visible=true;}
+  catch(e){console.warn('Model could not be loaded:',it.file,e);drop(it);}
+ it.busy=false;fetching--;}
 function drop(it){it.failed=true;const k=surfPick.indexOf(it.hit);if(k>=0)surfPick.splice(k,1);const c=colliders.findIndex(o=>o.it===it);if(c>=0)colliders.splice(c,1);renderIndex();}
 
-/* ---------- the drawn land: a fine grid around the visitor, a wide one of 8 m cells, and a far one of 32 m cells ----------
-   The far one reaches half the world away, the furthest there is before the land repeats. Each melts into the next. All follow the camera. When they step, known samples are shifted and only the new edge rows are computed. */
-const S=2048,N=256,TC=S/N,SNAP=32,FC=touch?4:2,FN=touch?64:160,FH=FC*FN/2,MELT=24; // FH: half the width of the fine grid
-function makeGrid(n,cell,hole,take){const R1=n+1,NV=R1*R1,half=n*cell/2,o={n,cell,R1,NV,half,cx:NaN,cz:NaN,Y:new Float32Array(NV),Reg:new Float32Array(NV*4),Cl:new Float32Array(NV*2)};
- let Y2=new Float32Array(NV),R2=new Float32Array(NV*4),C2=new Float32Array(NV*2);
- const P=o.P=new Float32Array(NV*3),Nr=o.N=new Float32Array(NV*3),C=o.C=new Float32Array(NV*3).fill(1),geo=o.geo=new THREE.BufferGeometry(),idx=[];
- for(let j=0,k=0;j<=n;j++)for(let i=0;i<=n;i++,k++){P[k*3]=i*cell-half;P[k*3+2]=j*cell-half;}
- for(let j=0;j<n;j++)for(let i=0;i<n;i++){if(hole){const x=(i+.5)*cell-half,z=(j+.5)*cell-half;if(Math.abs(x)<hole&&Math.abs(z)<hole)continue;}const a=j*R1+i,b=a+1,p=a+R1,q=p+1;idx.push(a,p,b,p,q,b);}
- geo.setIndex(idx);const add=(name,arr,size)=>{const t=new THREE.BufferAttribute(arr,size);t.setUsage(THREE.DynamicDrawUsage);geo.setAttribute(name,t);};
- add('position',P,3);add('normal',Nr,3);add('color',C,3);add('aReg',o.Reg,4);add('aCl',o.Cl,2);
- o.move=(sx,sz)=>{const all=()=>{for(let k=0;k<NV;k++)take(k,sx+P[k*3],sz+P[k*3+2],o.Y,o.Reg,o.Cl);};
-  const di=Math.round(wrap(sx-o.cx)/cell),dj=Math.round(wrap(sz-o.cz)/cell);
-  if(isNaN(o.cx)||Math.abs(di)>n/2||Math.abs(dj)>n/2)all();
-  else if(di||dj){for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){const k=j*R1+i,a=i+di,b=j+dj;
-    if(a>=0&&a<=n&&b>=0&&b<=n){const q=b*R1+a;Y2[k]=o.Y[q];R2[k*4]=o.Reg[q*4];R2[k*4+1]=o.Reg[q*4+1];R2[k*4+2]=o.Reg[q*4+2];R2[k*4+3]=o.Reg[q*4+3];C2[k*2]=o.Cl[q*2];C2[k*2+1]=o.Cl[q*2+1];}
-    else take(k,sx+P[k*3],sz+P[k*3+2],Y2,R2,C2);}
-   [o.Y,Y2]=[Y2,o.Y];o.Reg.set(R2);o.Cl.set(C2);}
-  o.cx=sx;o.cz=sz;};
- // slopes, and a little darkness in hollows
- o.shade=()=>{const Y=o.Y,m=Math.max(1,Math.round(24/cell)),q=.5/cell;for(let j=0,k=0;j<=n;j++){const u=j?-R1:0,d=j<n?R1:0,U=-Math.min(j,m)*R1,D=Math.min(n-j,m)*R1;for(let i=0;i<=n;i++,k++){
-   const nx=(Y[i?k-1:k]-Y[i<n?k+1:k])*q,nz=(Y[k+u]-Y[k+d])*q,l=1/Math.sqrt(nx*nx+1+nz*nz),a=k*3,y=Y[k];P[a+1]=y;Nr[a]=nx*l;Nr[a+1]=l;Nr[a+2]=nz*l;
-   const c=1-((Y[k-(i<m?i:m)]+Y[k+(n-i<m?n-i:m)]+Y[k+U]+Y[k+D])*.25-y)*.022;C[a]=C[a+1]=C[a+2]=c<.62?.62:c>1.06?1.06:c;}}};
- o.send=()=>{for(const a of Object.values(geo.attributes))a.needsUpdate=true;};
- const mesh=o.mesh=new THREE.Mesh(geo,sandMat);mesh.receiveShadow=true;mesh.castShadow=!touch&&cell<20;mesh.frustumCulled=false;surface.add(mesh);return o;}
-const keep=(k,Reg,Cl)=>{const r=SMP.r;Reg[k*4]=r[0];Reg[k*4+1]=r[1];Reg[k*4+2]=r[2];Reg[k*4+3]=r[3];Cl[k*2]=r[4];Cl[k*2+1]=SMP.t;};
-// small unevenness only the fine grid can show
-const lump=(x,z,c)=>{const p=W/c,fx=x/c,fz=z/c,i=Math.floor(fx),j=Math.floor(fz),u=fx-i,v=fz-j,a=u*u*(3-2*u),b=v*v*(3-2*v),h=(q,r)=>hash3((((i+q)%p)+p)%p,(((j+r)%p)+p)%p,c*10|0);return lerp(lerp(h(0,0),h(1,0),a),lerp(h(0,1),h(1,1),a),b)-.5;};
-const plain=(k,x,z,Y,Reg,Cl)=>{Y[k]=flatten(x,z,sample(x,z));keep(k,Reg,Cl);};
-const distant=makeGrid(W/32,32,S/2,plain),wide=makeGrid(N,TC,FH,plain);
-const fine8=makeGrid(FN,FC,0,(k,x,z,Y,Reg,Cl)=>{const h=sample(x,z),r=SMP.r,a=r[0]*.16+r[1]*.4+r[2]*2.6+r[3]*.01+r[4]*2.2;Y[k]=flatten(x,z,h+a*(lump(x,z,6.4)+.45*lump(x,z,3.2)));keep(k,Reg,Cl);});
-let tcx=NaN,tcz=NaN;
-// height and slope of a grid exactly as its triangles are drawn
-function onGrid(g,lx,lz,out){const n=g.n,fx=clamp((lx+g.half)/g.cell,0,n-.0001),fz=clamp((lz+g.half)/g.cell,0,n-.0001),i=Math.floor(fx),j=Math.floor(fz),u=fx-i,v=fz-j,R=g.R1,a=j*R+i,b=a+1,c=a+R,d=c+1,low=u+v<=1;
- const wa=low?1-u-v:0,wb=low?u:1-v,wc=low?v:1-u,wd=low?0:u+v-1,mix=(A,s,o)=>A[a*s+o]*wa+A[b*s+o]*wb+A[c*s+o]*wc+A[d*s+o]*wd;
- out[0]=mix(g.P,3,1);if(out.length>1){out[1]=mix(g.N,3,0);out[2]=mix(g.N,3,1);out[3]=mix(g.N,3,2);out[4]=mix(g.C,3,0);}return out;}
-const wv=new Float32Array(5),w1=new Float32Array(1);
-// bend the rim of one grid onto the next coarser one, so there is never a gap or a visible line between them
-function meltInto(g,outer,rim){const n=g.n,edge=Math.ceil(rim/g.cell);for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){const r=Math.min(i,j,n-i,n-j);if(r>=edge){if(i<n-edge)i=n-edge;continue;}
-  const k=(j*g.R1+i)*3,e=sstep(0,rim,r*g.cell);onGrid(outer,g.P[k],g.P[k+2],wv);g.P[k+1]=lerp(wv[0],g.P[k+1],e);for(let q=0;q<3;q++)g.N[k+q]=lerp(wv[1+q],g.N[k+q],e);g.C[k]=g.C[k+1]=g.C[k+2]=lerp(wv[4],g.C[k],e);}}
-function updateTerrain(cx,cz){const sx=Math.round(cx/SNAP)*SNAP,sz=Math.round(cz/SNAP)*SNAP;if(sx===tcx&&sz===tcz)return;
- for(const g of[distant,wide,fine8]){g.move(sx,sz);g.shade();if(g===wide)meltInto(g,distant,96);else if(g===fine8)meltInto(g,wide,MELT);g.send();g.mesh.position.set(sx,0,sz);}
- tcx=sx;tcz=sz;}
+/* ---------- the drawn land ----------
+   Four grids inside each other, 2 m cells around the visitor and 32 m cells at the horizon, computed in the background
+   (land.js). Each is drawn in pieces, so whatever is behind the visitor is skipped. */
+const landBase=new THREE.Group();surface.add(landBase);
+const grids=layout(touch).map((o,level)=>{const{n,cell,hole}=o,R1=n+1,NV=R1*R1,half=n*cell/2,g={n,cell,half,P:null,tiles:[],at:{}};
+ const add=(name,arr,size,norm)=>{const a=g.at[name]=new THREE.BufferAttribute(arr,size,norm);a.setUsage(THREE.DynamicDrawUsage);return a;};
+ add('position',new Float32Array(NV*3),3);add('normal',new Int16Array(NV*4),4,true);add('aExt',new Uint8Array(NV*4),4,true);add('aReg',new Uint8Array(NV*4),4,true);
+ const s=n/TILES;for(let t=0;t<TILES*TILES;t++){const i0=(t%TILES)*s,j0=Math.floor(t/TILES)*s,idx=[];
+  for(let j=j0;j<j0+s;j++)for(let i=i0;i<i0+s;i++){if(hole&&Math.abs((i+.5)*cell-half)<hole&&Math.abs((j+.5)*cell-half)<hole)continue;const a=j*R1+i,b=a+1,p=a+R1,q=p+1;idx.push(a,p,b,p,q,b);}
+  if(!idx.length)continue;const geo=new THREE.BufferGeometry();for(const k in g.at)geo.setAttribute(k,g.at[k]);geo.setIndex(NV>65535?new THREE.Uint32BufferAttribute(idx,1):new THREE.Uint16BufferAttribute(idx,1));
+  geo.boundingSphere=new THREE.Sphere(new THREE.Vector3((i0+s/2)*cell-half,0,(j0+s/2)*cell-half),1);const m=new THREE.Mesh(geo,sandMat);m.receiveShadow=true;m.userData={t,r:s*cell*Math.SQRT1_2,cast:level>1};landBase.add(m);g.tiles.push(m);}
+ return g;});
+const[,,wide,fine8]=grids,FH=fine8.half,FC=fine8.cell,FN=fine8.n,pads=flats.map(f=>({...f}));
+let tcx=NaN,tcz=NaN,landBusy=false,spare=null,worker=null,local=null,landReady;const firstLand=new Promise(r=>landReady=r);
+function showLand({x,z,g}){const old=grids.map(o=>o.P&&{P:o.at.position.array,N:o.at.normal.array,E:o.at.aExt.array,R:o.at.aReg.array,B:o.B});
+ grids.forEach((o,i)=>{const d=g[i],A=o.at;A.position.array=d.P;A.normal.array=d.N;A.aExt.array=d.E;A.aReg.array=d.R;o.P=d.P;o.B=d.B;for(const k in A)A[k].needsUpdate=true;
+  for(const m of o.tiles){const lo=d.B[m.userData.t*2],hi=d.B[m.userData.t*2+1],b=m.geometry.boundingSphere;b.center.y=(lo+hi)/2;b.radius=Math.hypot(m.userData.r,(hi-lo)/2);}});
+ if(old[0])spare=old;const far=isNaN(tcx)||Math.hypot(wrap(tcx-camera.position.x),wrap(tcz-camera.position.z))>70;tcx=x;tcz=z;landBusy=false;if(far)rci=gci=NaN;landReady();}
+function askLand(x,z,first){landBusy=true;if(local){showLand({x,z,g:local.build(x,z,spare)});return;}
+ const reuse=spare;spare=null;worker.postMessage({x,z,reuse,...(first?{pads,phone:touch}:{})},reuse?reuse.flatMap(o=>[o.P.buffer,o.N.buffer,o.E.buffer,o.R.buffer,o.B.buffer]):[]);}
+// browsers that refuse the background worker build the land here instead
+const noWorker=()=>{if(local)return;worker&&worker.terminate();spare=null;local=makeLand(touch);askLand(Math.round(camera.position.x/SNAP)*SNAP,Math.round(camera.position.z/SNAP)*SNAP);};
+try{worker=new Worker(new URL('./land.worker.js',import.meta.url),{type:'module'});worker.onmessage=e=>showLand(e.data);worker.onerror=e=>{console.warn('Building the land without a worker:',e.message);noWorker();};}catch(e){worker=null;}
+function updateTerrain(cx,cz){const sx=Math.round(cx/SNAP)*SNAP,sz=Math.round(cz/SNAP)*SNAP;if(!landBusy&&(Math.abs(wrap(sx-tcx))>1||Math.abs(wrap(sz-tcz))>1))askLand(sx,sz);
+ landBase.position.set(cx+wrap(tcx-cx),0,cz+wrap(tcz-cz));}
 // height of the drawn ground under any point near the camera (cheap: reads the grids)
-function Hfast(x,z){const lx=wrap(x-tcx),lz=wrap(z-tcz);if(!(Math.abs(lx)<S/2-TC&&Math.abs(lz)<S/2-TC))return H(x,z);
- if(Math.abs(lx)<FH&&Math.abs(lz)<FH){const g=fine8,fx=(lx+FH)/FC,fz=(lz+FH)/FC,i=Math.min(FN-1,Math.floor(fx)),j=Math.min(FN-1,Math.floor(fz)),u=fx-i,v=fz-j,R=g.R1,a=(j*R+i)*3+1,Y=g.P;return lerp(lerp(Y[a],Y[a+3],u),lerp(Y[a+R*3],Y[a+R*3+3],u),v);}
- return onGrid(wide,lx,lz,w1)[0];}
+function Hfast(x,z){const lx=wrap(x-tcx),lz=wrap(z-tcz),d=Math.max(Math.abs(lx),Math.abs(lz));if(!(d<wide.half-wide.cell))return H(x,z);
+ if(d<FH){const g=fine8,fx=(lx+FH)/FC,fz=(lz+FH)/FC,i=Math.min(FN-1,Math.floor(fx)),j=Math.min(FN-1,Math.floor(fz)),u=fx-i,v=fz-j,R=FN+1,a=(j*R+i)*3+1,Y=g.P;return lerp(lerp(Y[a],Y[a+3],u),lerp(Y[a+R*3],Y[a+R*3+3],u),v);}
+ return onGrid(wide,lx,lz);}
+
+/* ---------- what is in view ---------- */
+const viewCam=new THREE.PerspectiveCamera(),viewF=new THREE.Frustum(),viewM=new THREE.Matrix4(),viewS=new THREE.Sphere(),viewQ=new THREE.Quaternion(9,9,9,9),viewP=new THREE.Vector3(1e9,0,0);
+const inView=(p,r,up=0)=>{viewS.center.copy(p);viewS.center.y+=up;viewS.radius=r;return viewF.intersectsSphere(viewS);};
+// slightly wider than the screen, so it only needs renewing after a small turn. Returns true when it was renewed
+function updateView(){if(viewQ.angleTo(camera.quaternion)<.06&&viewP.distanceToSquared(camera.position)<4&&viewCam.aspect===camera.aspect)return false;
+ viewQ.copy(camera.quaternion);viewP.copy(camera.position);viewCam.fov=66;viewCam.aspect=camera.aspect;viewCam.near=.4;viewCam.far=4500;viewCam.updateProjectionMatrix();viewCam.position.copy(camera.position);viewCam.quaternion.copy(camera.quaternion);viewCam.updateMatrixWorld(true);
+ viewF.setFromProjectionMatrix(viewM.multiplyMatrices(viewCam.projectionMatrix,viewCam.matrixWorldInverse));return true;}
+// stones and grass: all of them are known, only the ones in view (or close enough to throw a shadow into it) are handed over
+const scatter=(mesh,max)=>({mesh,n:0,M:new Float32Array(max*16),C:new Float32Array(max*3)});
+function put(sc,m,c){m.toArray(sc.M,sc.n*16);c.toArray(sc.C,sc.n*3);sc.n++;}
+function showScatter(sc,keep){const m=sc.mesh,M=m.instanceMatrix,C=m.instanceColor,p=camera.position,k2=keep*keep;let c=0;
+ for(let i=0;i<sc.n;i++){const a=i*16,x=sc.M[a+12],y=sc.M[a+13],z=sc.M[a+14],dx=x-p.x,dz=z-p.z;viewS.center.set(x,y,z);viewS.radius=1.5;if(dx*dx+dz*dz>k2&&!viewF.intersectsSphere(viewS))continue;
+  for(let q=0;q<16;q++)M.array[c*16+q]=sc.M[a+q];C.array[c*3]=sc.C[i*3];C.array[c*3+1]=sc.C[i*3+1];C.array[c*3+2]=sc.C[i*3+2];c++;}
+ m.count=c;if(c){M.clearUpdateRanges();M.addUpdateRange(0,c*16);M.needsUpdate=true;C.clearUpdateRanges();C.addUpdateRange(0,c*3);C.needsUpdate=true;}}
 
 /* ---------- stones and grass, placed by a fixed pattern so they wrap with the world; each region has its own ---------- */
 function rockGeo(sd){const g=new THREE.IcosahedronGeometry(1,1),p=g.attributes.position,v=new THREE.Vector3();
  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);const k=1+(hash3(Math.round(v.x*100),Math.round(v.y*100),Math.round(v.z*100)+sd)-.5)*.55;p.setXYZ(i,v.x*k,v.y*k*(.45+sd*.08),v.z*k*(.8+sd*.1));}
  g.computeVertexNormals();return g;}
-function hash3(a,b,c){let h=(a*374761393+b*668265263+c*1440662683)|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;}
 const rockMat=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.95,flatShading:true});
 const ROCKMAX=1800;
-const rocks=[0,1,2].map(k=>{const m=new THREE.InstancedMesh(rockGeo(k),rockMat,ROCKMAX);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;m.count=0;surface.add(m);return m;});
+const rocks=[0,1,2].map(k=>{const m=new THREE.InstancedMesh(rockGeo(k),rockMat,ROCKMAX);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;m.count=0;m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(ROCKMAX*3),3);surface.add(m);return scatter(m,ROCKMAX);});
 // per region: density, base size, size spread, colour
 const ROCKR=[[.5,.035,.32,'#9c9184'],[.38,.05,.5,'#8d7d6e'],[.5,.08,1.6,'#3e3d3b'],[.04,.02,.05,'#c4bcb0'],[.32,.08,1.2,'#2b2b2a']].map(a=>({d:a[0],s:a[1],v:a[2],c:new THREE.Color(a[3])}));
 const CELL=3.2,RR=36,PER=Math.round(W/CELL),rockC=new THREE.Color(),rm=new THREE.Matrix4(),rq=new THREE.Quaternion(),re=new THREE.Euler(),rpos=new THREE.Vector3(),rsc=new THREE.Vector3(),rr=new Float32Array(5);
-let rci=NaN,rcj=NaN;
-function updateRocks(cx,cz){const ci=Math.floor(cx/CELL),cj=Math.floor(cz/CELL);if(ci===rci&&cj===rcj)return;rci=ci;rcj=cj;const cnt=[0,0,0];
+let rci=NaN,rcj=NaN,fresh=true;
+function updateRocks(cx,cz){const ci=Math.floor(cx/CELL),cj=Math.floor(cz/CELL);if(ci===rci&&cj===rcj)return;rci=ci;rcj=cj;fresh=true;for(const m of rocks)m.n=0;
  for(let di=-RR;di<=RR;di++)for(let dj=-RR;dj<=RR;dj++){if(di*di+dj*dj>RR*RR)continue;const i=ci+di,j=cj+dj,im=((i%PER)+PER)%PER,jm=((j%PER)+PER)%PER;
   const roll=hash3(im,jm,1);if(roll>.5)continue;const x=(i+hash3(im,jm,2))*CELL,z=(j+hash3(im,jm,3))*CELL;
   regionW(x,z,rr);let b=0;for(let q=1;q<5;q++)if(rr[q]>rr[b])b=q;const R=ROCKR[b];if(roll>R.d)continue;
   if(flats.some(f=>Math.hypot(wrap(x-f.x),wrap(z-f.z))<f.clear))continue;
-  const k=Math.floor(hash3(im,jm,4)*3),m=rocks[k];if(cnt[k]>=ROCKMAX)continue;
+  const k=Math.floor(hash3(im,jm,4)*3),m=rocks[k];if(m.n>=ROCKMAX)continue;
   const sz=R.s+Math.pow(hash3(im,jm,5),5)*R.v;
   re.set((hash3(im,jm,6)-.5)*.5,hash3(im,jm,7)*TAU,(hash3(im,jm,8)-.5)*.5);rq.setFromEuler(re);
-  rpos.set(x,Hfast(x,z)+sz*.05,z);rsc.set(sz,sz,sz);rm.compose(rpos,rq,rsc);m.setMatrixAt(cnt[k],rm);
-  m.setColorAt(cnt[k],rockC.copy(R.c).multiplyScalar(.8+hash3(im,jm,9)*.32));cnt[k]++;}
- rocks.forEach((m,k)=>{m.count=cnt[k];m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});}
+  rpos.set(x,Hfast(x,z)+sz*.05,z);rsc.set(sz,sz,sz);rm.compose(rpos,rq,rsc);put(m,rm,rockC.copy(R.c).multiplyScalar(.8+hash3(im,jm,9)*.32));}}
 // Steppe grass: sparse dead silver clumps with bare soil between, swaying slowly in the wind
 const grassGeo=(()=>{const pos=[];for(let b=0;b<9;b++){const a=b/9*TAU+hash3(b,3,7),lean=.25+hash3(b,5,1)*.35,h=.6+hash3(b,9,2)*.5,w=.06;
  const cx=Math.cos(a),cz=Math.sin(a),px=-cz*w,pz=cx*w,tx=cx*lean*h,tz=cz*lean*h;pos.push(-px,0,-pz, px,0,pz, tx,h,tz);}
@@ -236,17 +240,17 @@ const grassMat=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.9,side
 grassMat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,grassU);sh.vertexShader='uniform float uTime,uWind;\n'+sh.vertexShader.replace('#include <begin_vertex>',
  '#include <begin_vertex>\nfloat gh=position.y*position.y;vec3 ip=vec3(instanceMatrix[3]);transformed.x+=sin(uTime*1.2+ip.x*.31+ip.z*.17)*.16*gh*uWind;transformed.z+=cos(uTime*.9+ip.z*.27)*.07*gh*uWind;');
  sh.vertexShader=sh.vertexShader.replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nobjectNormal=vec3(0.,1.,0.);');};
-const GMAX=5000,grass=new THREE.InstancedMesh(grassGeo,grassMat,GMAX);grass.receiveShadow=true;grass.frustumCulled=false;grass.count=0;surface.add(air(grass));
+const GMAX=5000,grass=new THREE.InstancedMesh(grassGeo,grassMat,GMAX);grass.receiveShadow=true;grass.frustumCulled=false;grass.count=0;grass.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(GMAX*3),3);surface.add(air(grass));const grassS=scatter(grass,GMAX);
 const GC=2.2,GR=34,GPER=Math.round(W/GC),grassBase=new THREE.Color('#BEB49F');let gci=NaN,gcj=NaN;
-function updateGrass(cx,cz){const ci=Math.floor(cx/GC),cj=Math.floor(cz/GC);if(ci===gci&&cj===gcj)return;gci=ci;gcj=cj;let n=0;
- for(let di=-GR;di<=GR&&n<GMAX;di++)for(let dj=-GR;dj<=GR;dj++){if(di*di+dj*dj>GR*GR)continue;const i=ci+di,j=cj+dj,im=((i%GPER)+GPER)%GPER,jm=((j%GPER)+GPER)%GPER;
+function updateGrass(cx,cz){const ci=Math.floor(cx/GC),cj=Math.floor(cz/GC);if(ci===gci&&cj===gcj)return;gci=ci;gcj=cj;fresh=true;grassS.n=0;
+ for(let di=-GR;di<=GR&&grassS.n<GMAX;di++)for(let dj=-GR;dj<=GR;dj++){if(di*di+dj*dj>GR*GR)continue;const i=ci+di,j=cj+dj,im=((i%GPER)+GPER)%GPER,jm=((j%GPER)+GPER)%GPER;
   const x=(i+hash3(im,jm,11))*GC,z=(j+hash3(im,jm,12))*GC;const clump=sstep(-.12,.22,NP(x,z,400));if(clump<.02)continue;
   regionW(x,z,rr);if(rr[1]<.3||hash3(im,jm,13)>rr[1]*clump*.85)continue;
   if(flats.some(f=>Math.hypot(wrap(x-f.x),wrap(z-f.z))<f.r))continue;
   const s=.35+hash3(im,jm,14)*.55;re.set(0,hash3(im,jm,15)*TAU,0);rq.setFromEuler(re);rpos.set(x,Hfast(x,z)-.03,z);rsc.set(s,s*(.7+hash3(im,jm,16)*.6),s);rm.compose(rpos,rq,rsc);
-  grass.setMatrixAt(n,rm);grass.setColorAt(n,rockC.copy(grassBase).multiplyScalar(1.05+hash3(im,jm,17)*.3));if(++n>=GMAX)break;}
- grass.count=n;grass.instanceMatrix.needsUpdate=true;if(grass.instanceColor)grass.instanceColor.needsUpdate=true;}
-function placeAll(cx,cz){for(const s of placed){const w=s.userData.w;s.position.x=cx+wrap(w[0]-cx);s.position.z=cz+wrap(w[1]-cz);}}
+  put(grassS,rm,rockC.copy(grassBase).multiplyScalar(1.05+hash3(im,jm,17)*.3));if(grassS.n>=GMAX)break;}}
+function placeAll(cx,cz){for(const s of placed){const w=s.userData.w;s.position.x=cx+wrap(w[0]-cx);s.position.z=cz+wrap(w[1]-cz);}
+ for(const it of models){const t=it.twin;if(!t)continue;let dx=wrap(it.x-cx),dz=wrap(it.z-cz);if(Math.abs(dx)>Math.abs(dz))dx-=Math.sign(dx)*W;else dz-=Math.sign(dz)*W;t.position.set(cx+dx,it.site.position.y,cz+dz);t.visible=Math.hypot(dx,dz)<surface.fog.far;}}
 
 /* ---------- fabric coverings (idle condition) ---------- */
 const ray=new THREE.Raycaster(),tmp=new THREE.Vector3();
@@ -329,7 +333,7 @@ function tween(toP,toL,dur,done,extra){const dist=camera.position.distanceTo(toP
 /* ---------- inspection ---------- */
 function orbitPos(){const o=orbit,v=new THREE.Vector3(Math.sin(o.theta)*Math.cos(o.phi),Math.sin(o.phi),Math.cos(o.theta)*Math.cos(o.phi)).multiplyScalar(o.dist).add(o.c);v.y=Math.max(v.y,ground(v.x,v.z)+1.5);return v;}
 const settle=it=>{if(it.model)it.revealTo=it.own;}; // back to how it looks in the landscape
-function enterInspect(it){if(mode==='tween')return;closeIndex();
+function enterInspect(it){it.asked=true;if(mode==='tween')return;closeIndex();
  if(!cur)save={pos:camera.position.clone(),look:curLook.clone()};else settle(cur);
  cur=it;const c=it.site.position.clone().add(it.center),arch=it.type==='arch';
  const th=Math.atan2(camera.position.x-c.x,camera.position.z-c.z);const dist=it.radius*(arch?2.1:2.7)/clamp(camera.aspect,.48,1),phi=arch?.3:.42;
@@ -368,13 +372,13 @@ const KF=[[0,NIGHT],[5,NIGHT],
  [19.6,{top:'#1d2130',mid:'#3c3a48',hor:'#5a4a4c',sun:'#8fa3c8',si:.3,hs:'#3a3d4c',hg:'#17171b',hi:.5}],
  [21,NIGHT],[24,NIGHT]].map(([h,k])=>[h,{top:C(k.top),mid:C(k.mid),hor:C(k.hor),sun:C(k.sun),si:k.si,hs:C(k.hs),hg:C(k.hg),hi:k.hi}]);
 const WX={
- clear:   {label:'Clear',   near:230,far:1180,tint:'#ffffff',ta:0,  sun:1,  hemi:1,   wind:1,  haze:1,  grain:1,  rain:0,wet:0,stars:1,glow:1,snow:0,storm:0},
- overcast:{label:'Overcast',near:150,far:820,tint:'#b9bab9',ta:.55,sun:.22,hemi:1.25,wind:1.4,haze:.9, grain:.8, rain:0,wet:0,stars:0,glow:.1,snow:0,storm:0},
- mist:    {label:'Mist',    near:12,far:230,tint:'#dedcd9',ta:.6, sun:.45,hemi:1.15,wind:.5, haze:1.6,grain:.4, rain:0,wet:0,stars:0,glow:.3,snow:0,storm:0},
- dust:    {label:'Dust storm',near:18,far:310,tint:'#a58469',ta:.7,sun:.3,hemi:1.05,wind:6, haze:3.6,grain:2.2,rain:0,wet:0,stars:0,glow:.2,snow:0,storm:0},
- storm:   {label:'Thunderstorm',near:60,far:500,tint:'#59626c',ta:.75,sun:.08,hemi:.8,wind:3.2,haze:.5,grain:0,rain:1.5,wet:1,stars:0,glow:0,snow:0,storm:1},
- snow:    {label:'Snow',    near:75,far:560,tint:'#e2e7ec',ta:.6, sun:.25,hemi:1.25,wind:.7,haze:.4,grain:0,rain:0,wet:.2,stars:0,glow:.1,snow:1,storm:0},
- rain:    {label:'Rain',    near:90,far:640,tint:'#98a1a5',ta:.6, sun:.15,hemi:1.1, wind:1.6,haze:.6, grain:0,  rain:1,wet:1,stars:0,glow:0,snow:0,storm:0}};
+ clear:   {label:'Clear',   near:420,far:2050,tint:'#ffffff',ta:0,  sun:1,  hemi:1,   wind:1,  haze:1,  grain:1,  rain:0,wet:0,stars:1,glow:1,snow:0,storm:0},
+ overcast:{label:'Overcast',near:260,far:1400,tint:'#b9bab9',ta:.55,sun:.22,hemi:1.25,wind:1.4,haze:.9, grain:.8, rain:0,wet:0,stars:0,glow:.1,snow:0,storm:0},
+ mist:    {label:'Mist',    near:18,far:320,tint:'#dedcd9',ta:.6, sun:.45,hemi:1.15,wind:.5, haze:1.6,grain:.4, rain:0,wet:0,stars:0,glow:.3,snow:0,storm:0},
+ dust:    {label:'Dust storm',near:26,far:440,tint:'#a58469',ta:.7,sun:.3,hemi:1.05,wind:6, haze:3.6,grain:2.2,rain:0,wet:0,stars:0,glow:.2,snow:0,storm:0},
+ storm:   {label:'Thunderstorm',near:90,far:780,tint:'#59626c',ta:.75,sun:.08,hemi:.8,wind:3.2,haze:.5,grain:0,rain:1.5,wet:1,stars:0,glow:0,snow:0,storm:1},
+ snow:    {label:'Snow',    near:110,far:900,tint:'#e2e7ec',ta:.6, sun:.25,hemi:1.25,wind:.7,haze:.4,grain:0,rain:0,wet:.2,stars:0,glow:.1,snow:1,storm:0},
+ rain:    {label:'Rain',    near:140,far:1050,tint:'#98a1a5',ta:.6, sun:.15,hemi:1.1, wind:1.6,haze:.6, grain:0,  rain:1,wet:1,stars:0,glow:0,snow:0,storm:0}};
 const WXK=Object.keys(WX);
 const env={hour:10,play:false,live:false,secPerDay:120,weather:'clear',wcycle:false,wtimer:0};
 const wc={};for(const k in WX.clear)if(typeof WX.clear[k]==='number')wc[k]=WX.clear[k];const wTint=C('#ffffff');
@@ -443,7 +447,7 @@ function stepEnv(dt){
  camRegT+=dt;if(camRegT>.25&&world==='surface'){camRegT=0;regionW(camera.position.x,camera.position.z,camRegNow);let b=0;for(let q=1;q<5;q++)if(camRegNow[q]>camRegNow[b])b=q;if(b!==regionIdx){regionIdx=b;setChrome();}}
  for(let q=0;q<5;q++)camReg[q]=lerp(camReg[q],camRegNow[q],1-Math.exp(-dt*1.2));
  let nm=0,fm=0,hm=0;for(let q=0;q<5;q++){nm+=camReg[q]*RNEAR[q];fm+=camReg[q]*RFAR[q];hm+=camReg[q]*RHAZE[q];}
- surface.fog.color.copy(T.hor);surface.fog.near=wc.near*nm;surface.fog.far=Math.min(1500,wc.far*fm);surface.background.copy(T.hor);
+ surface.fog.color.copy(T.hor);surface.fog.near=wc.near*nm;surface.fog.far=Math.min(2700,wc.far*fm);surface.background.copy(T.hor);
  const u=sky.material.uniforms;u.uHor.value.copy(T.hor);u.uMid.value.copy(T.mid);u.uTop.value.copy(T.top);u.uSun.value.copy(sunV);u.uSunC.value.copy(T.sun);u.uGlow.value=wc.glow*sstep(-.08,.1,e);u.uBand.value=clamp(wc.storm*.55+wc.rain*.25,0,.6)*lerp(.25,1,dayK);u.uBandC.value.copy(T.hor).lerp(tc.set('#E2E7EC'),.6);
  sun.color.copy(T.sun).lerp(tc.set('#A9B3C1'),wc.snow*.7*dayK);sun.intensity=si*lerp(1,wc.sun,dayK);hemi.color.copy(T.hs);hemi.groundColor.copy(T.hg);hemi.intensity=hi*wc.hemi+flash*3.2;
  stars.material.opacity=nightK*wc.stars*.9;stars.visible=stars.material.opacity>.01;stars.position.copy(camera.position);
@@ -645,33 +649,47 @@ function stepExplore(dt){const L=LIM[world];
  camera.position.set(ctl.x,Math.max(ctl.gy+ctl.alt,g+1.4),ctl.z);
  curLook.copy(camera.position).addScaledVector(dirOf(ctl.yaw,ctl.pitch),20);}
 // keep frame rate steady: lower render resolution when the device struggles, raise it again when there is headroom
-let perfT=0,perfN=0,perfS=0,warm=8,texIn=false;let corners=touch?null:cornerShading(renderer);
-function adapt(raw){if(warm>0||raw>.25){warm-=raw;return;} // loading is not a sign of a slow device
- perfS+=raw;perfN++;perfT+=raw;if(perfT<2)return;const avg=perfS/perfN;perfT=perfS=perfN=0;
- if(avg>1/45&&corners){corners=null;return;} // corner shading goes first
- let np=pr;if(avg>1/45&&pr>.75)np=Math.max(.75,pr-.25);else if(avg<1/58&&pr<PR_MAX)np=Math.min(PR_MAX,pr+.25);
- if(np!==pr){pr=np;renderer.setPixelRatio(pr);resize();}}
-function frame(){const raw=clock.getDelta(),dt=Math.min(raw,.05);adapt(raw);stepEnv(dt);if(world==='surface')updateEnvMap(dt);
+/* ---------- picture quality ---------- */
+const scans=groundLoader(renderer),frugal=!!(navigator.connection&&navigator.connection.saveData);let corners=null,cornerTool=null;
+let saved={};try{saved=JSON.parse(localStorage.getItem('blokh-quality'))||{};}catch(e){}
+const store=()=>{try{localStorage.setItem('blokh-quality',JSON.stringify(saved));}catch(e){}};
+let manual=[0,1,2,3].includes(saved.manual)?saved.manual:null,level=-1;
+function setLevel(l){if(l===level)return;level=l;const q=settings(l,touch);if(q.ratio!==pr){pr=q.ratio;renderer.setPixelRatio(pr);resize();}
+ corners=q.corners?(cornerTool||=cornerShading(renderer)):null;sunShadow.size(q.near,q.wide);for(const g of grids)for(const m of g.tiles)m.castShadow=!!q.land&&m.userData.cast;
+ TU.uRich.value=q.rich;scans.quality(frugal?512:q.tex,q.aniso);showQuality();}
+const auto=autoQuality([0,1,2,3].includes(saved.auto)?saved.auto:touch?1:2,l=>{if(manual!==null)return;setLevel(l);saved.auto=l;store();});
+function showQuality(fps=auto.fps){$('#eQ').textContent=`${fps?Math.round(fps)+' fps, ':''}${LEVELS[level]}`;for(const b of $('#eQual').children)b.setAttribute('aria-pressed',String(b.dataset.q===(manual===null?'auto':String(manual))));}
+$('#eQual').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;manual=b.dataset.q==='auto'?null:+b.dataset.q;saved.manual=manual;store();setLevel(manual===null?auto.level:manual);showQuality();});
+// a one-second reading for the panel
+let mt=[],ms=0;function meter(raw){if($('#env').hidden){mt=[];ms=0;return;}mt.push(raw);ms+=raw;if(ms>1){mt.sort((a,b)=>a-b);showQuality(1/mt[mt.length>>1]);mt=[];ms=0;}}
+// which ground scans are needed: everything used within 600 m, nearest first; snow as soon as it snows
+const USES=[[0,3],[1,3,2],[2,3,4],[4,0],[2,3]],rn=new Float32Array(5);let scanT=9;
+function wantGround(dt){scans.tick(dt);scanT+=dt;if(scanT<.8)return;scanT=0;const out=[],x=camera.position.x,z=camera.position.z;if(WX[env.weather].snow)out.push(4);
+ for(const r of[0,180,380,600])for(let a=0;a<(r?10:1);a++){regionW(x+Math.cos(a*TAU/10)*r,z+Math.sin(a*TAU/10)*r,rn);for(let q=0;q<5;q++)if(rn[q]>.12)for(const l of USES[q])if(!out.includes(l))out.push(l);}
+ scans.need(out);}
+function frame(){const raw=clock.getDelta(),dt=Math.min(raw,.05);meter(raw);if(world==='surface'&&manual===null&&!document.hidden)auto.sample(raw);stepEnv(dt);if(world==='surface')updateEnvMap(dt);
  if(mode==='explore')stepExplore(dt);
  else if(mode==='tween'&&tw){tw.t+=dt;const k=ease(Math.min(1,tw.t/tw.dur));camera.position.lerpVectors(tw.fp,tw.tp,k);camera.position.y+=Math.sin(Math.PI*k)*tw.lift;if(world==='surface'&&!isNaN(tcx))camera.position.y=Math.max(camera.position.y,Hfast(camera.position.x,camera.position.z)+4);curLook.lerpVectors(tw.fl,tw.tl,k);if(tw.extra)tw.extra(k);if(tw.t>=tw.dur){const d=tw.done;tw=null;if(d)d();}}
  else if(mode==='inspect'&&orbit){if(!ptrs.size)orbit.thetaT+=dt*.045;orbit.theta=damp(orbit.theta,orbit.thetaT,6,dt);orbit.phi=damp(orbit.phi,orbit.phiT,6,dt);orbit.dist=damp(orbit.dist,orbit.distT,5,dt);camera.position.copy(orbitPos());curLook.copy(orbit.c);}
- if(world==='surface'){const cx=camera.position.x,cz=camera.position.z;placeAll(cx,cz);updateTerrain(cx,cz);updateRocks(cx,cz);updateGrass(cx,cz);grassU.uTime.value=clock.elapsedTime;grassU.uWind.value=Math.min(3,windMul);
+ if(world==='surface'){const cx=camera.position.x,cz=camera.position.z;placeAll(cx,cz);updateTerrain(cx,cz);updateRocks(cx,cz);updateGrass(cx,cz);wantGround(dt);grassU.uTime.value=clock.elapsedTime;grassU.uWind.value=Math.min(3,windMul);
   // the sharp shadow sits where the visitor is looking, the wide one covers the land around
   fc.subVectors(curLook,camera.position).setY(0).normalize();fw.copy(camera.position).addScaledVector(fc,140);fw.y=Hfast(camera.position.x,camera.position.z);
   let ext=50;if(orbit&&mode==='inspect'){fc.copy(orbit.c);ext=Math.max(24,orbit.r*2.2);}else{ext=clamp(Math.ceil((camera.position.y-fw.y)*2.2/15)*15,45,120);fc.multiplyScalar(ext*.7).add(camera.position);fc.y=Hfast(fc.x,fc.z);}
-  placeSun(fc,ext,fw,sunDir,dt);stepWind(dt,clock.elapsedTime);sky.position.copy(camera.position);}
+  sunShadow.place(fc,ext,fw,sunDir,dt);stepWind(dt,clock.elapsedTime);sky.position.copy(camera.position);}
  else{dust.rotation.y+=dt*.004;dust.position.y=Math.sin(clock.elapsedTime*.1)*.4;}
  camera.lookAt(curLook);
+ if(world==='surface'){const v=updateView();if(v||fresh){fresh=false;for(const r of rocks)showScatter(r,30);showScatter(grassS,0);}wantModels(dt);}
  // idle coverings
  const it0=idleT;idleT=clamp(idleT+(idle?dt:-dt)/1.4,0,1);
  if(it0!==idleT||idleT>0)for(const it of drapeable()){if(!it.drape){if(!idle)continue;makeDrape(it);}const d=it.drape,k=ease(idleT);d.visible=k>.001;d.material.opacity=Math.min(1,k*1.4);d.position.y=(1-k)*it.rise;it.model.root.visible=k<.97;}
- // ceramic to material
+ // ceramic to material, and new arrivals fading in
+ for(const it of models)if(it.model&&it.model.uShow.value<1)it.model.uShow.value=Math.min(1,it.model.uShow.value+dt/.9);
  for(const it of models){if(!it.model||it.revealT===it.revealTo)continue;it.revealT=it.revealTo>it.revealT?Math.min(it.revealTo,it.revealT+dt/1.6):Math.max(it.revealTo,it.revealT-dt/1.6);it.model.uCer.value=1-ease(it.revealT);}
  // keep the inspected object clear of the panel
  const wide=vw>820;shiftX=damp(shiftX,panelOpen&&wide?190:0,4,dt);shiftY=damp(shiftY,panelOpen&&!wide?panelH/2:0,4,dt);
  if(Math.abs(shiftX)+Math.abs(shiftY)>.5)camera.setViewOffset(vw,vh,shiftX,shiftY,vw,vh);else if(camera.view&&camera.view.enabled)camera.clearViewOffset();
- if(texIn&&TU.uTex.value<1)TU.uTex.value=Math.min(1,TU.uTex.value+dt/1.8);
  const sc=world==='surface'?surface:under;if(corners)corners.prepare(sc,camera,sc.fog);renderer.render(sc,camera);if(corners)corners.apply();
  requestAnimationFrame(frame);}
-updateTerrain(ctl.x,ctl.z);placeAll(ctl.x,ctl.z);setChrome();
-requestAnimationFrame(()=>{frame();$('#load').remove();loadGround(renderer,touch).then(v=>texIn=v).catch(e=>console.warn('Ground textures could not be loaded:',e));loadModels();});
+placeAll(ctl.x,ctl.z);setChrome();setLevel(manual===null?auto.level:manual);
+{const x=Math.round(ctl.x/SNAP)*SNAP,z=Math.round(ctl.z/SNAP)*SNAP;if(worker)askLand(x,z,true);else noWorker();}
+firstLand.then(()=>requestAnimationFrame(()=>{frame();$('#load').remove();}));

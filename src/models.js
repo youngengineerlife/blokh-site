@@ -18,18 +18,19 @@ export async function fetchModel(url){const r=await fetch(url);if(!r.ok)throw ne
 
 // root (turn + size) > holder (which side is down, recentred so the lowest point is exactly y = 0) > the file's own scene
 function wrapModel(scene){
- const drop=[],uCer={value:0};let tris=0;const mats=new Map();
+ const drop=[],uCer={value:0},uShow={value:1};let tris=0;const mats=new Map();
  scene.traverse(o=>{if(o.isLight||o.isCamera)drop.push(o);
   if(o.isMesh){o.castShadow=o.receiveShadow=true;tris+=(o.geometry.index?o.geometry.index.count:o.geometry.attributes.position.count)/3;
-   o.material=Array.isArray(o.material)?o.material.map(m=>patch(m,uCer,mats)):patch(o.material,uCer,mats);}});
+   o.material=Array.isArray(o.material)?o.material.map(m=>patch(m,uCer,uShow,mats)):patch(o.material,uCer,uShow,mats);}});
  drop.forEach(o=>o.removeFromParent());
  if(!tris)throw new Error('This file has no surfaces in it.');
  const root=new THREE.Group(),holder=new THREE.Group();holder.add(scene);root.add(holder);
- return{root,holder,uCer,tris:Math.round(tris),mats:[...mats.values()],setEnv(tex,k=.6){for(const m of mats.values())if('envMap' in m){const first=!m.envMap;m.envMap=tex;m.envMapIntensity=k;if(first)m.needsUpdate=true;}}};}
+ return{root,holder,uCer,uShow,tris:Math.round(tris),mats:[...mats.values()],setEnv(tex,k=.6){for(const m of mats.values())if('envMap' in m){const first=!m.envMap;m.envMap=tex;m.envMapIntensity=k;if(first)m.needsUpdate=true;}}};}
 // every material can fade to plain ceramic and back
-function patch(src,uCer,mats){if(mats.has(src))return mats.get(src);const m=src.clone();mats.set(src,m);
- m.onBeforeCompile=sh=>{sh.uniforms.uCer=uCer;const c=`vec3(${CERAMIC.r.toFixed(4)},${CERAMIC.g.toFixed(4)},${CERAMIC.b.toFixed(4)})`;
-  sh.fragmentShader='uniform float uCer;\n'+sh.fragmentShader
+function patch(src,uCer,uShow,mats){if(mats.has(src))return mats.get(src);const m=src.clone();mats.set(src,m);
+ m.onBeforeCompile=sh=>{sh.uniforms.uCer=uCer;sh.uniforms.uShow=uShow;const c=`vec3(${CERAMIC.r.toFixed(4)},${CERAMIC.g.toFixed(4)},${CERAMIC.b.toFixed(4)})`;
+  sh.fragmentShader='uniform float uCer,uShow;\n'+sh.fragmentShader
+   .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(uShow<1.&&fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))>uShow)discard;')
    .replace('#include <color_fragment>',`#include <color_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,${c},uCer);`)
    .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.4,uCer);')
    .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-uCer;')

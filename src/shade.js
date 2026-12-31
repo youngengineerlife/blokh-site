@@ -15,12 +15,13 @@ import * as THREE from 'three';
 `+c.slice(a,b)+'\n	#endif'+c.slice(b);}
 
 export function sunShadows(scene,sun,small){const far=new THREE.DirectionalLight('#000',0);
- for(const l of[sun,far]){l.castShadow=true;l.shadow.mapSize.setScalar(small?1024:2048);l.shadow.camera.near=1;scene.add(l,l.target);}
+ for(const l of[sun,far]){l.castShadow=true;l.shadow.mapSize.setScalar(1024);l.shadow.camera.near=1;scene.add(l,l.target);}
  far.shadow.autoUpdate=false;const x=new THREE.Vector3(),y=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),last=new THREE.Vector3(1e9,0,0),lastDir=new THREE.Vector3(),p=new THREE.Vector3();let age=9;
  // move in whole shadow pixels, otherwise edges crawl while the camera moves
  const put=(l,at,ext,dir)=>{const c=l.shadow.camera,px=ext*2/l.shadow.mapSize.x;if(c.right!==ext){c.left=c.bottom=-ext;c.right=c.top=ext;c.far=900;c.updateProjectionMatrix();l.shadow.normalBias=Math.min(.9,px*1.6);l.shadow.bias=-.00012-px*.0004;}
   x.crossVectors(up,dir).normalize();y.crossVectors(dir,x);const u=Math.round(at.dot(x)/px)*px,v=Math.round(at.dot(y)/px)*px;p.copy(x).multiplyScalar(u).addScaledVector(y,v).addScaledVector(dir,at.dot(dir));l.target.position.copy(p);l.position.copy(p).addScaledVector(dir,420);};
- return(near,ext,wide,dir,dt)=>{put(sun,near,ext,dir);age+=dt;if(age>1.5||last.distanceTo(wide)>14||lastDir.distanceTo(dir)>.004){age=0;last.copy(wide);lastDir.copy(dir);put(far,wide,small?260:420,dir);far.shadow.needsUpdate=true;}};}
+ const size=(l,n)=>{if(l.shadow.mapSize.x===n)return;l.shadow.mapSize.setScalar(n);if(l.shadow.map){l.shadow.map.dispose();l.shadow.map=null;}l.shadow.camera.right=0;age=9;};
+ return{size(n,w){size(sun,n);size(far,w);},place(near,ext,wide,dir,dt){put(sun,near,ext,dir);age+=dt;if(age>1.5||last.distanceTo(wide)>14||lastDir.distanceTo(dir)>.004){age=0;last.copy(wide);lastDir.copy(dir);put(far,wide,small?260:420,dir);far.shadow.needsUpdate=true;}}};}
 
 /* Corner shading: a quick half-size depth picture of the scene tells how enclosed each point is; the result darkens the
    finished frame. Drawn over the canvas, so colours elsewhere stay exactly as they were. */

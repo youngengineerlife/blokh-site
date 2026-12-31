@@ -13,43 +13,53 @@ float vn(vec2 x,float p){vec2 i=floor(x),f=fract(x),u=f*f*(3.-2.*f);return mix(m
 const lin=h=>{const c=new THREE.Color(h);return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`;};
 export const PW=c=>(W/c).toFixed(1);
 
-const array=(data,size,format)=>{const t=new THREE.DataArrayTexture(data,size,size,LAYERS.length);t.format=format;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;};
 const n=LAYERS.length;
-export const TU={uBump:{value:.55},uSnow:{value:0},uWet:{value:0},uSaltWet:{value:0},uTex:{value:0},
- tA:{value:array(new Uint8Array(n*4).fill(128),1,THREE.RGBAFormat)},tN:{value:array(new Uint8Array(n*2).fill(128),1,THREE.RGFormat)}};
+const array=(size,format,ch,aniso)=>{const t=new THREE.DataArrayTexture(new Uint8Array(size*size*ch*n).fill(128),size,size,n);t.format=format;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=aniso;t.needsUpdate=true;return t;};
+export const TU={uBump:{value:.55},uSnow:{value:0},uWet:{value:0},uSaltWet:{value:0},uTex:{value:0},uRich:{value:0},uLay:{value:new Float32Array(n)},
+ tA:{value:array(1,THREE.RGBAFormat,4,1)},tN:{value:array(1,THREE.RGFormat,2,1)}};
 
-// the page opens with plain noise ground; the scans arrive afterwards and fade in
-export async function loadGround(renderer,small){const S=small?512:1024,A=new Uint8Array(S*S*4*n),N=new Uint8Array(S*S*2*n);
- const cv=document.createElement('canvas');cv.width=S*2;cv.height=S;const g=cv.getContext('2d',{willReadFrequently:true});
+/* The page opens with plain noise ground. Each scan is fetched when the visitor comes near ground that uses it, small
+   version first, and fades in. A layer that is not there yet simply shows the palette colour. */
+export function groundLoader(renderer){
+ const gl=renderer.getContext(),maxAn=renderer.capabilities.getMaxAnisotropy(),tries=[0,0,0,0,0];let cur=null,size=512,aniso=4,want=[],busy=false,cv=null;
+ const make=S=>{const o={S,have:new Set()};for(const[k,f,c]of[['tA',THREE.RGBAFormat,4],['tN',THREE.RGFormat,2]]){const t=o[k]=array(S,f,c,Math.min(aniso,maxAn));renderer.initTexture(t);t.image.data=null;}return o;};
+ // put one layer into its place without touching the others
+ const put=(t,l,S,format,data)=>{renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY,renderer.properties.get(t).__webglTexture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,l,S,S,1,format,gl.UNSIGNED_BYTE,data);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);renderer.state.unbindTexture();};
  const get=async f=>{const r=await fetch(new URL('textures/'+f,document.baseURI));if(!r.ok)throw new Error(f+': '+r.status);return createImageBitmap(await r.blob());};
- const files=LAYERS.map(l=>[get(`${l}-${S}.webp`),get(`${l}-n-${S}.webp`)]);files.flat().forEach(p=>p.catch(()=>{}));
- for(let l=0;l<n;l++){const[a,b]=await Promise.all(files[l]);
-  g.drawImage(a,0,0);A.set(g.getImageData(0,0,S,S).data,l*S*S*4);
+ async function layer(o,l){const S=o.S,name=LAYERS[l],[a,b]=await Promise.all([get(`${name}-${S}.webp`),get(`${name}-n-${S}.webp`)]);if(!cv)cv=document.createElement('canvas');cv.width=S*2;cv.height=S;const g=cv.getContext('2d',{willReadFrequently:true});
+  g.drawImage(a,0,0);const A=new Uint8Array(g.getImageData(0,0,S,S).data.buffer);await 0;
   // the normal map is stored as two grey pictures side by side (east-west slope, north-south slope), which compresses far better
-  g.drawImage(b,0,0);const d=g.getImageData(0,0,S*2,S).data,o=l*S*S*2;for(let y=0;y<S;y++)for(let x=0;x<S;x++){const k=o+(y*S+x)*2,i=(y*S*2+x)*4;N[k]=d[i];N[k+1]=d[i+S*4];}
-  a.close();b.close();await new Promise(r=>setTimeout(r));}
- const an=Math.min(small?4:8,renderer.capabilities.getMaxAnisotropy());
- for(const[key,data,format]of[['tA',A,THREE.RGBAFormat],['tN',N,THREE.RGFormat]]){const t=array(data,S,format);t.anisotropy=an;t.onUpdate=()=>{t.image.data=null;t.onUpdate=null;};renderer.initTexture(t);TU[key].value.dispose();TU[key].value=t;}
- return true;}
+  g.drawImage(b,0,0);const d=g.getImageData(0,0,S*2,S).data,N=new Uint8Array(S*S*2);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const k=(y*S+x)*2,i=(y*S*2+x)*4;N[k]=d[i];N[k+1]=d[i+S*4];}
+  a.close();b.close();await new Promise(r=>setTimeout(r));put(o.tA,l,S,gl.RGBA,A);put(o.tN,l,S,gl.RG,N);o.have.add(l);}
+ const use=o=>{const old=cur;cur=o;TU.tA.value=o.tA;TU.tN.value=o.tN;if(old){old.tA.dispose();old.tN.dispose();}};
+ async function work(){if(busy)return;busy=true;try{for(;;){if(!cur)use(make(512));
+   const l=want.find(l=>!cur.have.has(l)&&tries[l]<3);
+   if(l!==undefined){try{await layer(cur,l);TU.uTex.value=1;}catch(e){tries[l]++;console.warn('Ground texture could not be loaded:',e);await new Promise(r=>setTimeout(r,2000));}continue;}
+   // changing size: the new set is filled in the background and swapped in only when it is complete
+   if(size!==cur.S&&cur.have.size){const o=make(size),S=size;try{for(const l of cur.have){await layer(o,l);if(size!==S)break;}}catch(e){console.warn('Ground texture could not be loaded:',e);size=cur.S;}
+    if(o.have.size===cur.have.size&&size===S)use(o);else{o.tA.dispose();o.tN.dispose();}continue;}
+   break;}}finally{busy=false;}}
+ return{need(list){want=list;work();},quality(S,an){size=S;aniso=an;if(cur)for(const t of[cur.tA,cur.tN]){const v=Math.min(an,maxAn);if(t.anisotropy!==v){t.anisotropy=v;const e=gl.getExtension('EXT_texture_filter_anisotropic');if(e){renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY,renderer.properties.get(t).__webglTexture);gl.texParameteri(gl.TEXTURE_2D_ARRAY,e.TEXTURE_MAX_ANISOTROPY_EXT,v);renderer.state.unbindTexture();}}}work();},
+  tick(dt){if(cur)for(const l of cur.have)if(TU.uLay.value[l]<1)TU.uLay.value[l]=Math.min(1,TU.uLay.value[l]+dt/1.6);},
+  get info(){return cur?{S:cur.S,have:[...cur.have].map(l=>LAYERS[l])}:null;}};}
 
-export function groundMaterial(small){
- const mat=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:1,vertexColors:true});
+export function groundMaterial(){
+ const mat=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:1});
  mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,TU);
-  sh.vertexShader='attribute vec4 aReg;attribute vec2 aCl;varying vec4 vReg;varying vec2 vCl;varying vec3 vWP,vWN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;vReg=aReg;vCl=aCl;vWN=objectNormal;');
-  sh.fragmentShader=`${small?'':'#define RICH\n'}precision highp sampler2DArray;
-varying vec4 vReg;varying vec2 vCl;varying vec3 vWP,vWN;uniform float uBump,uSnow,uWet,uSaltWet,uTex;uniform sampler2DArray tA,tN;
+  sh.vertexShader='attribute vec4 aReg,aExt;varying vec4 vReg;varying vec3 vCl,vWP,vWN;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz;vReg=aReg;vCl=vec3(aExt.yz,aExt.x*1.275);vWN=objectNormal;');
+  sh.fragmentShader=`precision highp sampler2DArray;
+varying vec4 vReg;varying vec3 vCl,vWP,vWN;uniform float uBump,uSnow,uWet,uSaltWet,uTex,uRich,uLay[5];uniform sampler2DArray tA,tN;
 ${NOISE_GLSL}
 vec2 voro(vec2 x,float p){vec2 i=floor(x),f=fract(x);float d1=8.,d2=8.;for(int y=-1;y<=1;y++)for(int k=-1;k<=1;k++){vec2 g=vec2(float(k),float(y));vec2 o=vec2(nh(i+g,p),nh(i+g+vec2(17.,31.),p));float d=length(g+o-f);if(d<d1){d2=d1;d1=d;}else if(d<d2)d2=d;}return vec2(d1,d2);}
 struct Tx{vec3 c;vec2 n;};
 // one scan, read twice at shifting offsets and blended, so the eye never finds the tile
-Tx rd(float l,vec2 uv,vec2 dx,vec2 dy,float k){Tx t;
- #ifdef RICH
+Tx rd(float l,vec2 uv,vec2 dx,vec2 dy,float k){Tx t;if(uRich>.5){
  float i=floor(k),f=smoothstep(.25,.75,k-i);vec2 a=uv+sin(vec2(3.,7.)*i),b=uv+sin(vec2(3.,7.)*(i+1.));
  t.c=mix(textureGrad(tA,vec3(a,l),dx,dy).rgb,textureGrad(tA,vec3(b,l),dx,dy).rgb,f);t.n=mix(textureGrad(tN,vec3(a,l),dx,dy).rg,textureGrad(tN,vec3(b,l),dx,dy).rg,f);
- #else
- t.c=textureGrad(tA,vec3(uv,l),dx,dy).rgb;t.n=textureGrad(tN,vec3(uv,l),dx,dy).rg;
- #endif
- t.c*=2.;t.c*=t.c;t.n=t.n*2.-1.;return t;}
+ }else{
+ t.c=textureGrad(tA,vec3(uv,l),dx,dy).rgb;t.n=textureGrad(tN,vec3(uv,l),dx,dy).rg;}
+ t.c*=2.;t.c*=t.c;t.n=t.n*2.-1.;float on=uLay[int(l)];t.c=mix(vec3(1.),t.c,on);t.n*=on;return t;}
 Tx mx(Tx a,Tx b,float k){a.c=mix(a.c,b.c,k);a.n=mix(a.n,b.n,k);return a;}
 // cliff rock from three sides, so steep faces are not stretched. T: metres per tile
 void cliff(vec3 p,vec3 dx,vec3 dy,vec3 w,float T,float k,out vec3 c,out vec3 nd){c=vec3(0.);nd=vec3(0.);Tx t;
@@ -71,9 +81,7 @@ void cliff(vec3 p,vec3 dx,vec3 dy,vec3 w,float T,float k,out vec3 c,out vec3 nd)
    if(vReg.x>.01){Tx t=mx(rd(0.,wp/5.,ax/5.,ay/5.,k),gr,g);dF=t.c*big;nd+=vec3(t.n.x,0.,t.n.y)*vReg.x*1.15;}
    if(vReg.y>.01){Tx t=mx(rd(1.,wp/3.2,ax/3.2,ay/3.2,k),gr,g*.6);dS=t.c*big;nd+=vec3(t.n.x,0.,t.n.y)*vReg.y*(1.-strata);}
    if(cw>.01){vec3 c2,n2_;cliff(vWP,px,py,bw,10.,k,cc,cn);
-    #ifdef RICH
-    cliff(vWP,px,py,bw,40.,n1*6.,c2,n2_);cc*=mix(vec3(1.),c2,.6);cn=cn*.8+n2_*1.1;
-    #endif
+    if(uRich>.5){cliff(vWP,px,py,bw,40.,n1*6.,c2,n2_);cc*=mix(vec3(1.),c2,.6);cn=cn*.8+n2_*1.1;}
     dM=mix(gr.c*big,cc,.35+.65*rock);nd+=(cn*1.5*(.35+.65*rock)+vec3(gr.n.x,0.,gr.n.y)*(1.-rock)*.8)*(vReg.z+vCl.x)+cn*1.2*vReg.y*strata;dS=mix(dS,cc,strata);}
    if(vReg.w>.01){Tx t=rd(4.,wp/4.,ax/4.,ay/4.,k),t2=rd(0.,wp/5.,ax/5.,ay/5.,k);dL=t.c*mix(vec3(1.),t2.c,.22);nd+=vec3(t.n.x+t2.n.x*.2,0.,t.n.y+t2.n.y*.2)*vReg.w*.32;}
    float sn=uSnow*smoothstep(.45,.15,slope);if(sn>.01){Tx t=rd(4.,wp/4.,ax/4.,ay/4.,k);dN=t.c;nd=mix(nd,vec3(t.n.x,0.,t.n.y)*1.2,sn*.85);}
@@ -98,7 +106,7 @@ void cliff(vec3 p,vec3 dx,vec3 dy,vec3 w,float T,float k,out vec3 c,out vec3 nd)
   vec3 col=cF*dF*vReg.x+cS*dS*vReg.y+mix(cM*dM,FROST*dN,pocket)*vReg.z+cL*mix(dL,vec3(1.),water)*vReg.w+cC*dM*vCl.x;
   float wetK=uWet*(1.-vReg.w)*smoothstep(.42,.62,n2*.7+n3*.3);col=mix(col,WCLAY*mix(vec3(1.),dF,vReg.x),wetK*.5);col*=1.-uWet*.18*(1.-vReg.w);
   col=mix(col,FROST*dN,uSnow*smoothstep(.45,.15,slope)*(.82+.18*n3));
-  diffuseColor.rgb*=col;float reflK=water*vReg.w*(1.-uSnow);`)
+  diffuseColor.rgb*=col*vCl.z;float reflK=water*vReg.w*(1.-uSnow);`)
   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(.96,.5,wetK),.03,reflK);')
   .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
   {if(uTex>0.)normal=normalize((viewMatrix*vec4(normalize(wn+nd*(1.-reflK)),0.)).xyz);

@@ -129,3 +129,11 @@ body.touch #help .d,body:not(.touch) #help .t{display:none}
  #help .card{width:auto;max-height:86vh;max-height:86dvh;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
  #book{padding:calc(20px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));gap:10px}
 }
+#eQual button{padding:0 4px}
+/* keeps the text readable over dark rock and pale sky alike */
+#top,#hint,#bEnv,#bCross{text-shadow:0 0 3px rgba(245,243,239,.75),0 0 12px rgba(245,243,239,.9)}
+#bCross svg{filter:drop-shadow(0 0 3px rgba(245,243,239,.9))}
+body.dark #top,body.dark #hint,body.dark #bEnv,body.dark #bCross{text-shadow:0 0 3px rgba(20,20,20,.6),0 0 12px rgba(20,20,20,.8)}
+body.dark #bCross svg{filter:none}
+#more{text-shadow:none}
+@media (min-width:821px){#env{max-height:calc(100vh - 140px);overflow:auto}}
